@@ -14,14 +14,13 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+// No `--in-process-gpu`: on WebView2 158 it leaves every tab webview black
+// (the page renders, nothing is composited; the app's own UI still draws).
+// It was on by default and saved ~100-200 MB. An old engine.json that still
+// has `inProcessGpu` is read fine: serde ignores the unknown key.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct EngineOptions {
-    /// Run the GPU stack inside the browser process instead of its own process.
-    /// Saves ~100-200 MB private (the separate GPU process is mostly fixed
-    /// overhead). Trade-off: a GPU driver crash takes down the whole browser
-    /// process (every webview) instead of Chromium restarting the GPU process.
-    pub in_process_gpu: bool,
     /// No site isolation, but still one renderer process per tab: cross-site
     /// iframes run inside their tab's process instead of their own. Saves
     /// ~280 MB with 10 tabs (nothing with 1-3). Trade-off: the same weaker
@@ -36,16 +35,6 @@ pub struct EngineOptions {
     pub low_memory_process_model: bool,
 }
 
-impl Default for EngineOptions {
-    fn default() -> Self {
-        Self {
-            in_process_gpu: true,
-            tab_process_model: false,
-            low_memory_process_model: false,
-        }
-    }
-}
-
 /// Setting any arguments replaces wry's defaults, so they are restated first:
 /// no mini-menu/PDF OOUI or SmartScreen, and autoplay without a gesture.
 pub fn browser_args(o: &EngineOptions) -> String {
@@ -53,9 +42,6 @@ pub fn browser_args(o: &EngineOptions) -> String {
         "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
          --autoplay-policy=no-user-gesture-required",
     );
-    if o.in_process_gpu {
-        s.push_str(" --in-process-gpu");
-    }
     if o.tab_process_model || o.low_memory_process_model {
         s.push_str(" --disable-site-isolation-trials");
     }
@@ -104,43 +90,35 @@ mod tests {
     fn args_per_option() {
         let base = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
                     --autoplay-policy=no-user-gesture-required";
-        let none = EngineOptions {
-            in_process_gpu: false,
-            tab_process_model: false,
-            low_memory_process_model: false,
-        };
-        assert_eq!(browser_args(&none), base);
-        assert_eq!(
-            browser_args(&EngineOptions::default()),
-            format!("{base} --in-process-gpu")
-        );
+        assert_eq!(browser_args(&EngineOptions::default()), base);
         let per_tab = EngineOptions {
             tab_process_model: true,
             ..EngineOptions::default()
         };
         assert_eq!(
             browser_args(&per_tab),
-            format!("{base} --in-process-gpu --disable-site-isolation-trials")
+            format!("{base} --disable-site-isolation-trials")
         );
         // Both on is the low-memory model: the switch is not repeated.
         for tab_process_model in [false, true] {
             let all = EngineOptions {
-                in_process_gpu: true,
                 tab_process_model,
                 low_memory_process_model: true,
             };
             assert_eq!(
                 browser_args(&all),
-                format!("{base} --in-process-gpu --disable-site-isolation-trials --renderer-process-limit=2")
+                format!("{base} --disable-site-isolation-trials --renderer-process-limit=2")
             );
         }
     }
 
     #[test]
     fn partial_or_bad_file_falls_back_to_defaults() {
+        // Files from before 0.20.3 still carry inProcessGpu; it must not stop the load.
         let partial: EngineOptions =
-            serde_json::from_str(r#"{"lowMemoryProcessModel":true}"#).unwrap();
-        assert!(partial.in_process_gpu && partial.low_memory_process_model);
+            serde_json::from_str(r#"{"inProcessGpu":true,"lowMemoryProcessModel":true}"#).unwrap();
+        assert!(partial.low_memory_process_model);
+        assert!(!browser_args(&partial).contains("in-process-gpu"));
         // A file written before the per-tab model existed leaves it off.
         assert!(!partial.tab_process_model);
         assert!(serde_json::from_str::<EngineOptions>("not json").is_err());

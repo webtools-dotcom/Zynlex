@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Every page showed black. Since the WebView2 runtime updated to version 158,
+  the "GPU in main process" switch (on by default) left the page area blank:
+  pages loaded, but nothing reached the screen. The switch is gone, along with
+  its setting, so pages show again without changing anything.
+
 ## [0.20.2] - 2026-11-22
 
 ### Added

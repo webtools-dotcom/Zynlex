@@ -198,7 +198,7 @@ Before agents could use it, ZYNLEX was the browser for `localhost`, and it still
 
 Workspaces keep each project's tabs, rules and saved requests apart, `Ctrl+K` finds everything, and any command can have a shortcut or a toolbar button.
 
-It's light: a 4 MB installer because it uses the WebView2 (Chromium) runtime already in Windows, and less than half Chrome's memory at idle. Hidden tabs are suspended and then discarded on timers you set, and `localhost` tabs never are, so hot reload keeps working. [The measurements](docs/performance.md).
+It's light: a 4 MB installer because it uses the WebView2 (Chromium) runtime already in Windows, and about a fifth less memory than Chrome at idle. Hidden tabs are suspended and then discarded on timers you set, and `localhost` tabs never are, so hot reload keeps working. [The measurements](docs/performance.md).
 
 No account, no telemetry. The only network call it makes on its own is an update check against this repo's releases.
 

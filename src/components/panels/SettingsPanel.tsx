@@ -176,19 +176,6 @@ function EngineToggles() {
     <>
       <div className="flex justify-between items-center mt-3">
         <div>
-          <span className="text-sm text-[var(--color-text-muted)] block">GPU in main process</span>
-          <span className="text-xs text-[var(--color-text-disabled)] block">
-            Saves ~100–200 MB. Turn off if graphics driver crashes close the whole app.
-          </span>
-        </div>
-        <CompactToggle
-          label="GPU in main process"
-          value={opts.inProcessGpu}
-          onToggle={() => toggle("inProcessGpu")}
-        />
-      </div>
-      <div className="flex justify-between items-center mt-3">
-        <div>
           <span className="text-sm text-[var(--color-text-muted)] block">
             One process per tab
           </span>
