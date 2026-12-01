@@ -13,7 +13,7 @@ Release builds on one Windows 11 machine, WebView2 158 and Chrome of the same we
 
 That's committed (private) memory, the RAM a process has actually claimed. Working set, what's resident right now, shows the same picture: 493 vs 682 MB idle, 987 vs 1125 MB with three tabs. Hidden tabs are where ZYNLEX pulls ahead: they're suspended and discarded on timers (below), and the process-model settings save up to 40% with many tabs.
 
-Up to 0.20.2, ZYNLEX ran Chromium's graphics inside the browser process (`--in-process-gpu`), which measured 152 MB idle and 546 MB with three tabs (0.14). On WebView2 158 that switch leaves every page black, so 0.20.3 removed it; the separate GPU process it saved is most of the difference.
+Up to 0.20.2, ZYNLEX ran Chromium's graphics inside the browser process (`--in-process-gpu`), which measured 152 MB idle and 546 MB with three tabs (0.14). On WebView2 158 that switch leaves pages black at random (about half the time in our runs), so 0.20.3 removed it. It no longer saved much anyway: on 158, with and without it, measured 261 vs 267 MB idle and 667 vs 674 MB with three tabs (median of 3). The rise since 0.14 comes with the newer WebView2 runtime, not the switch.
 
 ## Where the memory goes, and what ZYNLEX does about it
 

@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-// No `--in-process-gpu`: on WebView2 158 it leaves every tab webview black
+// No `--in-process-gpu`: on WebView2 158 tab webviews go black at random
 // (the page renders, nothing is composited; the app's own UI still draws).
-// It was on by default and saved ~100-200 MB. An old engine.json that still
+// It was on by default; on 158 it saved under 10 MB (D:\PROJECT-TESTINGSlank-page-bug). An old engine.json that still
 // has `inProcessGpu` is read fine: serde ignores the unknown key.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
