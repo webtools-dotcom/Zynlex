@@ -67,3 +67,6 @@ export function uploadPaths(arg: unknown): string[] {
   }
   return files;
 }
+
+/** WebSocket frames kept per socket. */
+export const MAX_FRAMES = 50;

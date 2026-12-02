@@ -6,6 +6,7 @@ import {
   type WebSocketEvent,
 } from "@/services/browser";
 
+import { MAX_FRAMES } from "@/agent/output";
 import type { NetworkLogEntry, SocketLog } from "@/agent/types";
 
 export type { NetworkLogEntry, SocketLog };
@@ -47,7 +48,7 @@ interface NetworkWrite {
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Sockets kept per tab (oldest dropped) and frames kept per socket. */
 const MAX_SOCKETS = 20;
-export const MAX_FRAMES = 50;
+export { MAX_FRAMES };
 let socketSeq = 0;
 
 /** A socket's log after one event; a frame for a socket never seen starts one. */
