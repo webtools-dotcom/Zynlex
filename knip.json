@@ -8,8 +8,8 @@
     },
     "headless": {
       "entry": [
-        "test/**/*.test.ts",
-        "build.mjs"
+        "src/cli.ts",
+        "test/**/*.test.ts"
       ],
       "project": [
         "src/**/*.ts",
