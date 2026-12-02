@@ -1,0 +1,49 @@
+name: npm
+
+# Publishes the npm package `zynlex` (headless/) when a GitHub release is
+# published, so it goes out together with the desktop installers (Release
+# builds those as a draft; publishing the draft is the go-ahead for both).
+# Authenticates with npm's Trusted Publishing (OIDC): no token is stored here.
+# On npmjs.com, zynlex → Settings → Trusted Publisher names this workflow file.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: The tag, the app and the package agree on the version
+        if: github.event_name == 'release'
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          app=$(node -p "require('./package.json').version")
+          pkg=$(node -p "require('./headless/package.json').version")
+          echo "tag $tag, app $app, package $pkg"
+          [ "$tag" = "v$app" ] && [ "$app" = "$pkg" ]
+
+      - name: Test (builds dist/, then runs against headless Chrome)
+        run: pnpm --filter zynlex test
+
+      # Trusted Publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@latest
+
+      - name: Publish
+        working-directory: headless
+        run: npm publish --access public --provenance
