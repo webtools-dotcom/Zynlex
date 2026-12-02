@@ -92,7 +92,7 @@ export function resolveTab(arg: unknown): Tab {
   const recent = tabs.sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0];
   if (recent) return recent;
   throw new Error(
-    `No tab you can use is open (${host.scope}). Ask the user to open their dev server in ZYNLEX (tabs lists running ones).`,
+    `No tab you can use is open (${host.scope}). Open your app with open, or page.goto in a script (tabs lists running dev servers).`,
   );
 }
 

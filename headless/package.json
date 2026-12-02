@@ -14,7 +14,9 @@
     "zynlex": "dist/zynlex.mjs"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22"
@@ -31,5 +33,17 @@
     "@types/node": "^24.0.0",
     "esbuild": "0.27.7",
     "vitest": "^4.1.10"
-  }
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "browser",
+    "headless",
+    "playwright",
+    "claude-code",
+    "ai-agent",
+    "testing",
+    "chromium",
+    "cdp"
+  ]
 }
