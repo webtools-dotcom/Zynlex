@@ -38,7 +38,13 @@ import {
   refNamed,
   refNames,
 } from "@/agent/snapshot";
-import type { ConsoleEntry, DownloadItem, NetworkLogEntry, PortOwner, SocketLog } from "@/agent/types";
+import type {
+  ConsoleEntry,
+  DownloadItem,
+  NetworkLogEntry,
+  PortOwner,
+  SocketLog,
+} from "@/agent/types";
 import { isLoopbackUrl } from "@/lib/url";
 
 type Tab = HostTab;
@@ -68,9 +74,7 @@ const MAX_ROWS = 50;
 const ASSET_TYPES = new Set(["script", "stylesheet", "image", "font", "media", "manifest"]);
 
 function scopedTabs(): Tab[] {
-  return host.tabs().filter((t) =>
-    host.canUse(t.url, t.workspaceId),
-  );
+  return host.tabs().filter((t) => host.canUse(t.url, t.workspaceId));
 }
 
 /** The tab an id prefix names, else the active tab, else the most recently used one in scope. */
@@ -129,7 +133,6 @@ function header(t: Tab): string {
  * so `reset` puts back exactly what was there.
  */
 const emulated = new Map<string, DevicePreset & { originalUa: string }>();
-
 
 /** A preset by name, forgiving about case and spacing ("iphone16" finds "iPhone 16"); exact matches win. */
 export function findDevice(name: string): DevicePreset | undefined {
@@ -228,9 +231,9 @@ async function tabsTool(args: Args = {}): Promise<string> {
   const servers = host.servers().filter((s) => s.isAlive && !open.has(String(s.port)));
   const ports = [...tabs.map((t) => localPort(t.url)), ...servers.map((s) => s.port)];
   // Show, never kill. A failed lookup just means no "served by" lines.
-  const owners = await host.portOwners([...new Set(ports.filter((p): p is number => p != null))]).catch(
-    () => [] as PortOwner[],
-  );
+  const owners = await host
+    .portOwners([...new Set(ports.filter((p): p is number => p != null))])
+    .catch(() => [] as PortOwner[]);
   const now = Date.now();
   const servedBy = (port: number | null) => {
     const mine = owners.filter((o) => o.port === port);
@@ -510,12 +513,14 @@ async function axTree(tabId: string): Promise<AXNode[]> {
     for (const n of nodes.filter(isIframe)) {
       const key = n.backendDOMNodeId;
       if (key == null || frames.has(key) || frames.size >= MAX_FRAMES) continue;
-      const frameId = await host.cdp<{ node: { frameId?: string } }>(tabId, "DOM.describeNode", {
-        backendNodeId: key,
-      }).then(
-        (r) => r.node.frameId,
-        () => undefined,
-      );
+      const frameId = await host
+        .cdp<{ node: { frameId?: string } }>(tabId, "DOM.describeNode", {
+          backendNodeId: key,
+        })
+        .then(
+          (r) => r.node.frameId,
+          () => undefined,
+        );
       // No frame yet: the iframe hasn't loaded anything.
       if (!frameId) continue;
       if (!home || home === "null" || origins.get(frameId) !== home) {
@@ -1833,7 +1838,10 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
   if (device) {
     preset = findDevice(device);
     if (!preset) {
-      const names = host.devices().map((d) => d.label).join(", ");
+      const names = host
+        .devices()
+        .map((d) => d.label)
+        .join(", ");
       throw new Error(`No device "${device}". Devices: ${names}. Or pass width and height.`);
     }
   } else if (typeof args.width === "number" && typeof args.height === "number") {
@@ -1944,9 +1952,11 @@ const GROW_SCROLLER = `(() => {
 async function screenshotTool(args: Args): Promise<string> {
   const tab = tabOf(args);
   // The agent wants the page, not its own action marks. ponytail: top document only.
-  await host.cdp(tab.id, "Runtime.evaluate", {
-    expression: `document.querySelectorAll("zynlex-agent-mark").forEach((m) => m.remove())`,
-  }).catch(() => {});
+  await host
+    .cdp(tab.id, "Runtime.evaluate", {
+      expression: `document.querySelectorAll("zynlex-agent-mark").forEach((m) => m.remove())`,
+    })
+    .catch(() => {});
   if (args.ref == null && !args.full) {
     const path = await host.screenshot(tab.id);
     return `${header(tab)}\nSaved ${path}${await pixelScale(tab.id)}`;
@@ -1955,10 +1965,12 @@ async function screenshotTool(args: Args): Promise<string> {
     // An app that scrolls inside its own container (Streamlit, dashboards)
     // has a page no taller than the window: let that container grow for the
     // shot, then put everything back.
-    const grown = await host.cdp<Evaluated>(tab.id, "Runtime.evaluate", {
-      expression: GROW_SCROLLER,
-      returnByValue: true,
-    }).catch(() => null);
+    const grown = await host
+      .cdp<Evaluated>(tab.id, "Runtime.evaluate", {
+        expression: GROW_SCROLLER,
+        returnByValue: true,
+      })
+      .catch(() => null);
     const inner = typeof grown?.result.value === "string" ? grown.result.value : "";
     try {
       const path = await host.screenshot(tab.id, { full: true });
@@ -1966,9 +1978,11 @@ async function screenshotTool(args: Args): Promise<string> {
       return `${header(tab)}\nSaved ${path} (whole page${whole})${await pixelScale(tab.id)}`;
     } finally {
       if (inner) {
-        await host.cdp(tab.id, "Runtime.evaluate", {
-          expression: "window.__zynlexUngrow?.()",
-        }).catch(() => {});
+        await host
+          .cdp(tab.id, "Runtime.evaluate", {
+            expression: "window.__zynlexUngrow?.()",
+          })
+          .catch(() => {});
       }
     }
   }
@@ -1999,10 +2013,12 @@ async function screenshotTool(args: Args): Promise<string> {
  * otherwise reads every size 25% too big.
  */
 async function pixelScale(tabId: string): Promise<string> {
-  const r = await host.cdp<Evaluated>(tabId, "Runtime.evaluate", {
-    expression: "devicePixelRatio",
-    returnByValue: true,
-  }).catch(() => null);
+  const r = await host
+    .cdp<Evaluated>(tabId, "Runtime.evaluate", {
+      expression: "devicePixelRatio",
+      returnByValue: true,
+    })
+    .catch(() => null);
   const dpr = Number(r?.result.value);
   return dpr && dpr !== 1 ? ` Image pixels are page pixels × ${Math.round(dpr * 100) / 100}.` : "";
 }
@@ -2295,7 +2311,9 @@ async function pageTool(args: Args): Promise<string> {
     case "cookies": {
       // context().cookies(): the tab's own URL's cookies (httpOnly ones too), nothing wider.
       const url = (host.tab(tab.id) ?? tab).url;
-      const r = await host.cdp<{ cookies: unknown[] }>(tab.id, "Network.getCookies", { urls: [url] });
+      const r = await host.cdp<{ cookies: unknown[] }>(tab.id, "Network.getCookies", {
+        urls: [url],
+      });
       return out({ value: r.cookies });
     }
     case "goto": {
@@ -2488,7 +2506,10 @@ ${note}`;
     case "mock":
       return host.mock(resolveTab(args.tab), args);
     case "recording":
-      if (!host.recording) throw new Error("recording needs the ZYNLEX app: it holds the steps a person recorded there.");
+      if (!host.recording)
+        throw new Error(
+          "recording needs the ZYNLEX app: it holds the steps a person recorded there.",
+        );
       return host.recording(args.playwright === true);
     case "page":
       return pageTool(args);
@@ -2496,7 +2517,6 @@ ${note}`;
       throw new Error(`Unknown tool "${tool}".`);
   }
 }
-
 
 /**
  * After a takeover: how the page differs from the agent's last snapshot of
@@ -2522,7 +2542,6 @@ export async function takeoverDiff(tool: string, args: Args): Promise<string[]> 
   }
 }
 
-
 /** The tab a call is about, for the activity list; null when it names none that resolves. */
 export function callTab(tool: string, args: Args): { id: string | null; label: string } {
   if (tool === "tabs") {
@@ -2536,7 +2555,6 @@ export function callTab(tool: string, args: Args): { id: string | null; label: s
     return { id: null, label: "" };
   }
 }
-
 
 // ── For the host's front end (the desktop app's dispatcher, or the headless MCP server) ──
 

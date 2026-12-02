@@ -123,3 +123,15 @@ export interface PortOwner {
   cwd: string | null;
   startedMs: number | null;
 }
+
+/** A WebSocket event from a tab (CDP Network.webSocket*). */
+export interface WebSocketEvent {
+  tabId: string;
+  /** CDP's requestId for the socket. */
+  socket: string;
+  kind: "created" | "open" | "sent" | "received" | "error" | "closed";
+  url?: string;
+  status?: number;
+  /** Frame payload (cut at 1000 chars; binary described), or the error message. */
+  data?: string;
+}

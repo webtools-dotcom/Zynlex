@@ -6,7 +6,7 @@ import {
   type WebSocketEvent,
 } from "@/services/browser";
 
-import { MAX_FRAMES } from "@/agent/output";
+import { applySocketEvent } from "@/agent/logs";
 import type { NetworkLogEntry, SocketLog } from "@/agent/types";
 
 export type { NetworkLogEntry, SocketLog };
@@ -46,56 +46,6 @@ interface NetworkWrite {
 }
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
-/** Sockets kept per tab (oldest dropped) and frames kept per socket. */
-const MAX_SOCKETS = 20;
-export { MAX_FRAMES };
-let socketSeq = 0;
-
-/** A socket's log after one event; a frame for a socket never seen starts one. */
-export function applySocketEvent(list: SocketLog[], e: WebSocketEvent, now: number): SocketLog[] {
-  const i = list.findIndex((x) => x.socket === e.socket);
-  const cur: SocketLog =
-    i >= 0
-      ? list[i]
-      : {
-          id: `ws-${++socketSeq}`,
-          socket: e.socket,
-          url: e.url ?? "",
-          state: "connecting",
-          error: "",
-          openedAt: now,
-          sent: 0,
-          received: 0,
-          frames: [],
-        };
-  let next = cur;
-  if (e.kind === "open") {
-    // Only 101 Switching Protocols opens a socket; anything else is a refused upgrade.
-    next =
-      e.status === 101
-        ? { ...cur, state: "open" }
-        : { ...cur, state: "error", error: `handshake answered ${e.status || "nothing"}` };
-  } else if (e.kind === "closed") {
-    // A refused connection sends no error event, only this: it never opened.
-    next =
-      cur.state === "error"
-        ? cur
-        : cur.state === "connecting"
-          ? { ...cur, state: "error", error: "closed before it opened" }
-          : { ...cur, state: "closed" };
-  } else if (e.kind === "error") next = { ...cur, state: "error", error: e.data ?? "" };
-  else if (e.kind === "sent" || e.kind === "received") {
-    next = {
-      ...cur,
-      // Frames prove it's open even when the handshake event was missed.
-      state: cur.state === "connecting" ? "open" : cur.state,
-      [e.kind]: cur[e.kind] + 1,
-      frames: [...cur.frames, { dir: e.kind, at: now, data: e.data ?? "" }].slice(-MAX_FRAMES),
-    };
-  } else if (e.kind === "created" && e.url) next = { ...cur, url: e.url };
-  return i >= 0 ? list.map((x, j) => (j === i ? next : x)) : [...list, next].slice(-MAX_SOCKETS);
-}
-
 /**
  * The entry with its response body filled in, for the places that read one: the
  * detail pane, copy as cURL/fetch, "Mock this", and the agent's `network id`.

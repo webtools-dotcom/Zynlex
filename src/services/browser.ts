@@ -170,7 +170,12 @@ export async function showTabWebview(tabId: string, bounds: BrowserBounds): Prom
 
 // ─── Find (per-tab) ──────────────────────────────────────────────────
 
-export async function webviewFind(tabId: string, query: string, matchCase: boolean, wholeWord: boolean): Promise<FindResult> {
+export async function webviewFind(
+  tabId: string,
+  query: string,
+  matchCase: boolean,
+  wholeWord: boolean,
+): Promise<FindResult> {
   return await invoke<FindResult>("browser_find", { tabId, query, matchCase, wholeWord });
 }
 
@@ -518,16 +523,8 @@ export function onNetworkEntry(
 }
 
 /** One WebSocket event from a tab (see `ws_event` in net.rs). */
-export interface WebSocketEvent {
-  tabId: string;
-  /** CDP's requestId for the socket. */
-  socket: string;
-  kind: "created" | "open" | "sent" | "received" | "error" | "closed";
-  url?: string;
-  status?: number;
-  /** Frame payload (cut at 1000 chars; binary described), or the error message. */
-  data?: string;
-}
+import type { WebSocketEvent } from "@/agent/types";
+export type { WebSocketEvent };
 
 export function onWebSocket(callback: (e: WebSocketEvent) => void): Promise<UnlistenFn> {
   return listen<WebSocketEvent>("browser://websocket", (e) => callback(e.payload));
