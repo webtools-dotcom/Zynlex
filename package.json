@@ -1,5 +1,5 @@
 {
-  "name": "zynlex",
+  "name": "zynlex-app",
   "private": true,
   "version": "0.20.3",
   "packageManager": "pnpm@11.18.0",
