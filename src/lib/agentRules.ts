@@ -132,7 +132,7 @@ export function dropAgentRules(ws?: string): number {
   return n;
 }
 
-export function mockTool(tab: Tab, args: Args): string {
+export function mockTool(tab: Pick<Tab, "workspaceId">, args: Args): string {
   const ws = tab.workspaceId;
   const wsName = useWorkspacesStore.getState().workspaces[ws]?.name ?? ws;
   switch (args.action) {

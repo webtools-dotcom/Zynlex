@@ -10,20 +10,18 @@
  * second call to find out.
  */
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { DEVICE_PRESETS, type DevicePreset } from "@/components/panels/ViewportPresets";
-import { getActiveTabId } from "@/hooks/useActiveScope";
-import { withFlags } from "@/lib/agentFlags";
+import type { DevicePreset } from "@/agent/devices";
+import { forgetReported, isFailedRow, report, tabProblems } from "@/agent/errorGroups";
+import type { Host, HostTab } from "@/agent/host";
 import { clipRect, cutForInline, MAX_BODY, MAX_LINES, uploadPaths } from "@/agent/output";
 import {
-  actsOnPage,
-  cancelPause,
-  holdWhilePaused,
-  PAUSED_REPLY,
-  tookOverLine,
-} from "@/lib/agentPause";
+  forgetAgentTab,
+  isAgentOpened,
+  markAgentOpened,
+  popupMark,
+  takePopups,
+} from "@/agent/popups";
 import { findError, findExpression, HINT, parseSelector, QUERY } from "@/agent/query";
-import { dropAgentRules, mockTool } from "@/lib/agentRules";
-import { agentCanUse, SCOPE } from "@/lib/agentScope";
 import {
   type AXNode,
   diffSnapshot,
@@ -34,35 +32,26 @@ import {
   refNamed,
   refNames,
 } from "@/agent/snapshot";
+import type { ConsoleEntry, DownloadItem, NetworkLogEntry, PortOwner, SocketLog } from "@/agent/types";
+import { withFlags } from "@/lib/agentFlags";
 import {
-  forgetAgentTab,
-  isAgentOpened,
-  markAgentOpened,
-  popupMark,
-  takePopups,
-} from "@/agent/popups";
-import { forgetReported, isFailedRow, report, tabProblems } from "@/agent/errorGroups";
-import { recordingTool } from "@/lib/recorder";
-import { closeTab, openTab } from "@/lib/tabActions";
+  actsOnPage,
+  cancelPause,
+  holdWhilePaused,
+  PAUSED_REPLY,
+  tookOverLine,
+} from "@/lib/agentPause";
+import { dropAgentRules } from "@/lib/agentRules";
+import { desktopHost } from "@/lib/desktopHost";
 import { isLoopbackUrl } from "@/lib/url";
 import {
   type AgentStatus,
   agentReady,
   agentReply,
-  agentWriteTemp,
-  captureScreenshot,
   getAgentStatus,
-  hardReload,
-  navigateTab,
   onAgentRequest,
   onAgentStatus,
   onDialog,
-  type PortOwner,
-  pendingRequests,
-  portOwners,
-  revealWindow,
-  tabCdp,
-  webviewReload,
 } from "@/services/browser";
 import { useAgentStore } from "@/stores/agent";
 import {
@@ -73,19 +62,23 @@ import {
   useAgentActivityStore,
 } from "@/stores/agentActivity";
 import { useAgentFlagsStore } from "@/stores/agentFlags";
-import { type ConsoleEntry, useConsoleStore } from "@/stores/console";
-import { type DownloadItem, useDownloadsStore } from "@/stores/downloads";
-import {
-  MAX_FRAMES as MAX_WS_FRAMES,
-  type NetworkLogEntry,
-  type SocketLog,
-  useNetworkStore,
-  withBody,
-} from "@/stores/network";
-import { useServersStore } from "@/stores/servers";
-import { useTabsStore } from "@/stores/tabs";
-import { useWorkspacesStore } from "@/stores/workspaces";
-import type { Tab } from "@/types";
+import { MAX_FRAMES as MAX_WS_FRAMES } from "@/stores/network";
+
+type Tab = HostTab;
+
+/** A tab the engine just opened: the host has it at once. */
+function openedTab(id: string): Tab {
+  const t = host.tab(id);
+  if (!t) throw new Error("The tab didn't open.");
+  return t;
+}
+
+/** Where the engine's tabs, logs and pages come from (src/agent/host.ts). */
+let host: Host = desktopHost;
+/** For tests and the headless engine: run the tools against another host. */
+export function setHost(h: Host): void {
+  host = h;
+}
 
 type Args = Record<string, unknown>;
 
@@ -98,8 +91,8 @@ const MAX_ROWS = 50;
 const ASSET_TYPES = new Set(["script", "stylesheet", "image", "font", "media", "manifest"]);
 
 function scopedTabs(): Tab[] {
-  return Object.values(useTabsStore.getState().tabs).filter((t) =>
-    agentCanUse(t.url, t.workspaceId),
+  return host.tabs().filter((t) =>
+    host.canUse(t.url, t.workspaceId),
   );
 }
 
@@ -113,12 +106,12 @@ export function resolveTab(arg: unknown): Tab {
       hits.length ? `Tab id "${arg}" is ambiguous.` : `No tab "${arg}" you can use. Call tabs.`,
     );
   }
-  const active = tabs.find((t) => t.id === getActiveTabId());
+  const active = tabs.find((t) => t.id === host.activeTabId());
   if (active) return active;
   const recent = tabs.sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0];
   if (recent) return recent;
   throw new Error(
-    `No tab you can use is open (${SCOPE}). Ask the user to open their dev server in ZYNLEX (tabs lists running ones).`,
+    `No tab you can use is open (${host.scope}). Ask the user to open their dev server in ZYNLEX (tabs lists running ones).`,
   );
 }
 
@@ -160,15 +153,14 @@ function header(t: Tab): string {
  */
 const emulated = new Map<string, DevicePreset & { originalUa: string }>();
 
-const ALL_DEVICES = Object.values(DEVICE_PRESETS).flat();
 
 /** A preset by name, forgiving about case and spacing ("iphone16" finds "iPhone 16"); exact matches win. */
 export function findDevice(name: string): DevicePreset | undefined {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
   const want = norm(name);
   return (
-    ALL_DEVICES.find((d) => norm(d.label) === want) ??
-    ALL_DEVICES.find((d) => norm(d.label).startsWith(want))
+    host.devices().find((d) => norm(d.label) === want) ??
+    host.devices().find((d) => norm(d.label).startsWith(want))
   );
 }
 
@@ -200,7 +192,7 @@ async function inlineOrFile(
 ): Promise<string> {
   const cut = cutForInline(text, limit);
   if (!cut) return text;
-  const where = await agentWriteTemp(`${name}-${Date.now()}`, text).then(
+  const where = await host.writeTemp(`${name}-${Date.now()}`, text).then(
     (path) => `all of it is in ${path}`,
     (err) => `couldn't write it to a file (${err instanceof Error ? err.message : String(err)})`,
   );
@@ -254,15 +246,12 @@ function localPort(url: string): number | null {
 async function tabsTool(args: Args = {}): Promise<string> {
   if (typeof args.close === "string" && args.close) return closeAgentTab(args.close);
   const tabs = scopedTabs();
-  const counts = useConsoleStore.getState().countsByTab;
-  const activeId = getActiveTabId();
+  const activeId = host.activeTabId();
   const open = new Set(tabs.map((t) => new URL(t.url).port));
-  const servers = useServersStore
-    .getState()
-    .servers.filter((s) => s.isAlive && !open.has(String(s.port)));
+  const servers = host.servers().filter((s) => s.isAlive && !open.has(String(s.port)));
   const ports = [...tabs.map((t) => localPort(t.url)), ...servers.map((s) => s.port)];
   // Show, never kill. A failed lookup just means no "served by" lines.
-  const owners = await portOwners([...new Set(ports.filter((p): p is number => p != null))]).catch(
+  const owners = await host.portOwners([...new Set(ports.filter((p): p is number => p != null))]).catch(
     () => [] as PortOwner[],
   );
   const now = Date.now();
@@ -271,7 +260,7 @@ async function tabsTool(args: Args = {}): Promise<string> {
     return mine.length ? [`    served by ${ownerText(mine, now)}`] : [];
   };
   const lines = tabs.flatMap((t) => {
-    const c = counts[t.id];
+    const c = host.consoleCounts(t.id);
     const problems = c && c.errors + c.failed ? ` — ${c.errors} errors, ${c.failed} failed` : "";
     const yours = isAgentOpened(t.id) ? " (opened by you)" : "";
     return [
@@ -283,9 +272,9 @@ async function tabsTool(args: Args = {}): Promise<string> {
     `  ${s.protocol}://localhost:${s.port}${s.title ? ` "${s.title}"` : ""}`,
     ...servedBy(s.port),
   ]);
-  const hidden = Object.keys(useTabsStore.getState().tabs).length - tabs.length;
+  const hidden = host.tabs().length - tabs.length;
   return [
-    tabs.length ? "Tabs you can use (* = active):" : `No tabs you can use (${SCOPE}).`,
+    tabs.length ? "Tabs you can use (* = active):" : `No tabs you can use (${host.scope}).`,
     ...lines,
     ...(servers.length ? [`${servers.length} dev servers without a tab:`, ...idle] : []),
     hidden ? `${hidden} other tabs hidden (out of scope).` : "",
@@ -300,7 +289,7 @@ async function tabsTool(args: Args = {}): Promise<string> {
  * tabs, so an id prefix reveals nothing about other tabs.
  */
 async function closeAgentTab(arg: string): Promise<string> {
-  const all = Object.values(useTabsStore.getState().tabs);
+  const all = host.tabs();
   const hits = all.filter((t) => isAgentOpened(t.id) && t.id.startsWith(arg));
   if (hits.length > 1) throw new Error(`Tab id "${arg}" is ambiguous.`);
   const t = hits[0];
@@ -312,7 +301,7 @@ async function closeAgentTab(arg: string): Promise<string> {
         : `No tab you opened is "${arg}". Call tabs.`,
     );
   }
-  closeTab(t.id);
+  host.closeTab(t.id);
   forgetAgentTab(t.id);
   for (const m of [emulated, dialogs, flaggedRefs]) m.delete(t.id);
   forgetViews(t.id);
@@ -343,7 +332,7 @@ function origin(tab: Tab): string {
  * report; otherwise everything on the current page too.
  */
 function problemReport(tab: AgentTab, delta: boolean): string[] {
-  const rows = useNetworkStore.getState().entriesByTab[tab.id] ?? [];
+  const rows = host.networkRows(tab.id);
   if (delta) cursors.set(view(tab), { at: Date.now() });
   return report(tabProblems(tab.id, rows, origin(tab), tab.client ?? 0), delta, connectedAt);
 }
@@ -423,19 +412,19 @@ async function settle(tabId: string): Promise<string | null> {
     try {
       const r = await orDialog(
         tabId,
-        tabCdp<{ result: { value?: typeof state } }>(tabId, "Runtime.evaluate", {
+        host.cdp<{ result: { value?: typeof state } }>(tabId, "Runtime.evaluate", {
           expression: QUIET_PROBE,
           returnByValue: true,
         }),
       );
       if (r === DIALOG) return dialogNote(tabId);
       state = r.result.value ?? state;
-      pending = await pendingRequests(tabId);
+      pending = await host.pendingRequests(tabId);
     } catch {
       // Mid-navigation, or the webview isn't up yet.
       continue;
     }
-    const loading = useTabsStore.getState().tabs[tabId]?.isLoading;
+    const loading = host.tab(tabId)?.isLoading;
     if (
       Date.now() - start >= 300 &&
       !loading &&
@@ -457,14 +446,10 @@ async function settle(tabId: string): Promise<string | null> {
 
 /** Brings the tab to the front, so the user sees what the agent does, and waits for its webview. */
 async function showTab(tab: Tab): Promise<void> {
-  // A minimized window has no content area, so the tab could never lay out.
-  await revealWindow().catch(() => {});
-  const ws = useWorkspacesStore.getState();
-  if (ws.activeWorkspaceId !== tab.workspaceId) ws.setActiveWorkspace(tab.workspaceId);
-  ws.setActiveTab(tab.workspaceId, tab.id);
+  await host.bringToFront(tab);
   for (let i = 0; i < 50; i++) {
     try {
-      await tabCdp(tab.id, "Runtime.evaluate", { expression: "1" });
+      await host.cdp(tab.id, "Runtime.evaluate", { expression: "1" });
       return;
     } catch {
       await sleep(100);
@@ -514,7 +499,7 @@ const snapshots = new Snapshots();
 
 async function frameAX(tabId: string, frameId?: string): Promise<AXNode[]> {
   const params = frameId ? { frameId } : {};
-  return (await tabCdp<{ nodes: AXNode[] }>(tabId, "Accessibility.getFullAXTree", params)).nodes;
+  return (await host.cdp<{ nodes: AXNode[] }>(tabId, "Accessibility.getFullAXTree", params)).nodes;
 }
 
 interface FrameTree {
@@ -534,7 +519,7 @@ const MAX_FRAMES = 20;
 async function axTree(tabId: string): Promise<AXNode[]> {
   const main = await frameAX(tabId);
   if (!main.some(isIframe)) return main;
-  const { frameTree } = await tabCdp<{ frameTree: FrameTree }>(tabId, "Page.getFrameTree");
+  const { frameTree } = await host.cdp<{ frameTree: FrameTree }>(tabId, "Page.getFrameTree");
   const origins = new Map<string, string>();
   const index = (t: FrameTree) => {
     origins.set(t.frame.id, t.frame.securityOrigin ?? "");
@@ -548,7 +533,7 @@ async function axTree(tabId: string): Promise<AXNode[]> {
     for (const n of nodes.filter(isIframe)) {
       const key = n.backendDOMNodeId;
       if (key == null || frames.has(key) || frames.size >= MAX_FRAMES) continue;
-      const frameId = await tabCdp<{ node: { frameId?: string } }>(tabId, "DOM.describeNode", {
+      const frameId = await host.cdp<{ node: { frameId?: string } }>(tabId, "DOM.describeNode", {
         backendNodeId: key,
       }).then(
         (r) => r.node.frameId,
@@ -592,10 +577,10 @@ function parseRef(ref: unknown): number {
 function popupLines(tab: Tab, mark: number | undefined): string[] {
   if (mark == null) return [];
   return takePopups(tab.id, mark).map((p) => {
-    const t = useTabsStore.getState().tabs[p.tabId];
+    const t = host.tab(p.tabId);
     if (!t) return `Opened a new tab, already closed: ${p.url}`;
     const id = shortId(t);
-    return agentCanUse(t.url, t.workspaceId)
+    return host.canUse(t.url, t.workspaceId)
       ? `Opened new tab [${id}] ${t.url}, now the default tab; pass tab="${shortId(tab)}" to stay on this one.`
       : `Opened new tab [${id}] ${t.url}: out of scope, so you can't use it (tabs close="${id}" closes it).`;
   });
@@ -637,7 +622,7 @@ async function consequences(
 ): Promise<string[]> {
   const unsettled = await settle(tab.id);
   // The tab as it is now (URL, title), still as this agent sees it.
-  const now: AgentTab = { ...(useTabsStore.getState().tabs[tab.id] ?? tab), client: tab.client };
+  const now: AgentTab = { ...(host.tab(tab.id) ?? tab), client: tab.client };
   if (dialogs.has(tab.id)) {
     // The page is paused: its tree can't be read until the dialog is answered.
     const problems = newProblems(now);
@@ -667,7 +652,7 @@ async function consequences(
 /** Tabs and downloads an action started. */
 function started(tab: Tab, mark: ActionMark | undefined): string[] {
   if (!mark) return [];
-  const downloads = useDownloadsStore.getState().items;
+  const downloads = host.downloads();
   return [...popupLines(tab, mark.popups), ...downloadLines(downloads, tab.id, mark.at)];
 }
 
@@ -680,12 +665,12 @@ async function checkTool(args: Args): Promise<string> {
     // "After reload" must mean after: drop what the old page left, including
     // a network row that landed just after the console line already reported.
     newProblems(tab);
-    await webviewReload(tab.id);
+    await host.reload(tab.id);
     unsettled = await settle(tab.id);
   } else {
     // A read doesn't bring the tab forward, and a tab that isn't loaded
     // (never shown, or discarded) has nothing to wait for.
-    const loaded = await tabCdp(tab.id, "Runtime.evaluate", { expression: "1" }).then(
+    const loaded = await host.cdp(tab.id, "Runtime.evaluate", { expression: "1" }).then(
       () => true,
       () => false,
     );
@@ -707,7 +692,7 @@ async function checkTool(args: Args): Promise<string> {
   }
   const vitals = args.vitals ? [await readVitals(tab.id)] : [];
   return [
-    header(useTabsStore.getState().tabs[tab.id] ?? tab),
+    header(host.tab(tab.id) ?? tab),
     ...(unsettled ? [unsettled] : []),
     when,
     ...(body.length ? body : ["No new errors or failed requests."]),
@@ -799,7 +784,7 @@ export function vitalsText(v: Vitals): string {
 
 async function readVitals(tabId: string): Promise<string> {
   try {
-    const r = await tabCdp<{ result: { value?: Vitals } }>(tabId, "Runtime.evaluate", {
+    const r = await host.cdp<{ result: { value?: Vitals } }>(tabId, "Runtime.evaluate", {
       expression: VITALS,
       awaitPromise: true,
       returnByValue: true,
@@ -856,7 +841,7 @@ const MODIFIERS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4
  */
 async function sendInput(tabId: string, method: string, events: object[]): Promise<void> {
   for (const params of events) {
-    if ((await orDialog(tabId, tabCdp(tabId, method, params))) === DIALOG) return;
+    if ((await orDialog(tabId, host.cdp(tabId, method, params))) === DIALOG) return;
   }
 }
 
@@ -897,10 +882,10 @@ async function pressKey(tabId: string, combo: string): Promise<void> {
 
 /** Runs `fn` in the page with the element as `this`; resolves to its return value. */
 async function callOn(tabId: string, backendNodeId: number, fn: string, arg?: unknown) {
-  const { object } = await tabCdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
+  const { object } = await host.cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
     backendNodeId,
   });
-  const r = await tabCdp<{ result: { value?: unknown } }>(tabId, "Runtime.callFunctionOn", {
+  const r = await host.cdp<{ result: { value?: unknown } }>(tabId, "Runtime.callFunctionOn", {
     objectId: object.objectId,
     functionDeclaration: fn,
     arguments: arg === undefined ? [] : [{ value: arg }],
@@ -911,7 +896,7 @@ async function callOn(tabId: string, backendNodeId: number, fn: string, arg?: un
 
 /** The element's centre in viewport CSS pixels, as it lies now. */
 async function centre(tabId: string, backendNodeId: number): Promise<{ x: number; y: number }> {
-  const { quads } = await tabCdp<{ quads: number[][] }>(tabId, "DOM.getContentQuads", {
+  const { quads } = await host.cdp<{ quads: number[][] }>(tabId, "DOM.getContentQuads", {
     backendNodeId,
   });
   const q = quads[0];
@@ -1016,7 +1001,7 @@ async function drawMark(
 
 /** Shows the mark on an element that takes keyboard or value input, then gives the developer a moment to see it. */
 async function showMark(tabId: string, backendNodeId: number, label: string): Promise<void> {
-  await tabCdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => {});
+  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => {});
   if (await drawMark(tabId, backendNodeId, label)) await sleep(MARK_LEAD_MS);
 }
 
@@ -1031,7 +1016,7 @@ async function aim(
   backendNodeId: number,
   verb: string,
 ): Promise<{ x: number; y: number }> {
-  await tabCdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
+  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
   let p = await centre(tabId, backendNodeId);
   let cover = await callOn(tabId, backendNodeId, HIT_TEST, p);
   if (cover) {
@@ -1105,7 +1090,7 @@ export function dragPath(
  * move the source out from under the pointer).
  */
 async function drag(tabId: string, from: number, to: number): Promise<void> {
-  await tabCdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: to });
+  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: to });
   const p = await aimShown(tabId, from, "drag");
   const q = await centre(tabId, to);
   const cover = await callOn(tabId, to, HIT_TEST, q);
@@ -1149,10 +1134,10 @@ export function historyTarget(
 }
 
 async function goHistory(tabId: string, dir: "back" | "forward"): Promise<void> {
-  const h = await tabCdp<NavigationHistory>(tabId, "Page.getNavigationHistory");
-  const ws = useTabsStore.getState().tabs[tabId]?.workspaceId ?? "";
-  const entry = historyTarget(h, dir, (url) => agentCanUse(url, ws));
-  await tabCdp(tabId, "Page.navigateToHistoryEntry", { entryId: entry.id });
+  const h = await host.cdp<NavigationHistory>(tabId, "Page.getNavigationHistory");
+  const ws = host.tab(tabId)?.workspaceId ?? "";
+  const entry = historyTarget(h, dir, (url) => host.canUse(url, ws));
+  await host.cdp(tabId, "Page.navigateToHistoryEntry", { entryId: entry.id });
 }
 
 const SELECT_ALL = `function () {
@@ -1281,10 +1266,10 @@ const FILE_INPUT = `function () {
 
 /** Sets an <input type=file>'s files, as a picked file would; the page gets its input and change events. */
 async function upload(tabId: string, backendNodeId: number, files: string[]): Promise<void> {
-  const { object } = await tabCdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
+  const { object } = await host.cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
     backendNodeId,
   });
-  const { result } = await tabCdp<{
+  const { result } = await host.cdp<{
     result: { type: string; value?: unknown; objectId?: string };
   }>(tabId, "Runtime.callFunctionOn", {
     objectId: object.objectId,
@@ -1297,7 +1282,7 @@ async function upload(tabId: string, backendNodeId: number, files: string[]): Pr
   }
   const input = result.objectId;
   if (files.length > 1) {
-    const multiple = await tabCdp<{ result: { value?: unknown } }>(
+    const multiple = await host.cdp<{ result: { value?: unknown } }>(
       tabId,
       "Runtime.callFunctionOn",
       {
@@ -1313,7 +1298,7 @@ async function upload(tabId: string, backendNodeId: number, files: string[]): Pr
     }
   }
   try {
-    await tabCdp(tabId, "DOM.setFileInputFiles", { files, objectId: input });
+    await host.cdp(tabId, "DOM.setFileInputFiles", { files, objectId: input });
   } catch {
     throw new Error("The browser refused the files. Check that each path is a file that exists.");
   }
@@ -1325,9 +1310,9 @@ const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 async function answerDialog(tab: Tab, accept: boolean, text: string): Promise<string> {
   const d = dialogs.get(tab.id);
   if (!d) throw new Error("No dialog is open in this tab.");
-  const urlBefore = (useTabsStore.getState().tabs[tab.id] ?? tab).url;
+  const urlBefore = (host.tab(tab.id) ?? tab).url;
   const mark = actionMark();
-  await tabCdp(tab.id, "Page.handleJavaScriptDialog", {
+  await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
     accept,
     ...(d.type === "prompt" && accept ? { promptText: text } : {}),
   });
@@ -1388,7 +1373,7 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
     const d = dialogs.get(tab.id);
     if (!d) throw new Error("No dialog is open in this tab.");
     const accept = action === "accept";
-    await tabCdp(tab.id, "Page.handleJavaScriptDialog", {
+    await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
       accept,
       ...(d.type === "prompt" && accept ? { promptText: text } : {}),
     });
@@ -1421,16 +1406,16 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
     } else if (action === "back" || action === "forward") {
       await goHistory(tab.id, action);
     } else if (action === "type") {
-      await tabCdp(tab.id, "DOM.focus", { backendNodeId: ref });
+      await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
       await callOn(tab.id, ref as number, SELECT_ALL);
       // insertText replaces the selection; with nothing to insert, delete it.
-      if (text) await tabCdp(tab.id, "Input.insertText", { text });
+      if (text) await host.cdp(tab.id, "Input.insertText", { text });
       else await pressKey(tab.id, "Backspace");
     } else if (action === "select") {
       const err = await callOn(tab.id, ref as number, CHOOSE_OPTION, text);
       if (err) throw new Error(String(err));
     } else if (action === "press") {
-      if (ref != null) await tabCdp(tab.id, "DOM.focus", { backendNodeId: ref });
+      if (ref != null) await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
       await pressKey(tab.id, text);
     } else if (action === "upload") {
       await upload(tab.id, ref as number, files);
@@ -1567,7 +1552,7 @@ async function actTool(args: Args): Promise<string> {
     st.ref = swap(st.ref);
     st.to = swap(st.to);
   }
-  const urlBefore = (useTabsStore.getState().tabs[tab.id] ?? tab).url;
+  const urlBefore = (host.tab(tab.id) ?? tab).url;
   const mark = actionMark();
   const did: string[] = [];
   for (const [i, st] of steps.entries()) {
@@ -1647,7 +1632,7 @@ function redrawn(tab: AgentTab, ref: number | null, err: unknown): number | null
  * (the newest write's number); with it, the writes after it on tabs in scope.
  */
 function pageWrites(args: Args): string {
-  const { writes } = useNetworkStore.getState();
+  const writes = host.writes();
   const last = writes[writes.length - 1]?.n ?? 0;
   if (typeof args.since !== "number") return JSON.stringify({ last });
   const since = args.since;
@@ -1667,13 +1652,13 @@ function openUrl(args: Args): string {
 
 async function openTool(args: Args): Promise<string> {
   const url = openUrl(args);
-  if (!url || !agentCanUse(url, useWorkspacesStore.getState().activeWorkspaceId)) {
-    throw new Error(`open only takes URLs in your scope: ${SCOPE}.`);
+  if (!url || !host.canUse(url, host.activeScope())) {
+    throw new Error(`open only takes URLs in your scope: ${host.scope}.`);
   }
   const existing = scopedTabs().find((t) => t.url === url);
-  const id = existing?.id ?? openTab({ url });
+  const id = existing?.id ?? host.openTab(url);
   if (!existing) markAgentOpened(id);
-  const tab: AgentTab = { ...useTabsStore.getState().tabs[id], client: clientOf(args) };
+  const tab: AgentTab = { ...openedTab(id), client: clientOf(args) };
   await showTab(tab);
   // Agents call `open` again to look at a fix, expecting a fresh load (as a
   // navigate would give). A tab the agent opened is reloaded; the developer's
@@ -1683,7 +1668,7 @@ async function openTool(args: Args): Promise<string> {
   const reload = !!existing && isAgentOpened(id);
   if (reload) {
     newProblems(tab);
-    await webviewReload(id);
+    await host.reload(id);
   }
   // A fresh page: report it whole, not as a diff against an old visit.
   snapshots.delete(view(tab));
@@ -1691,7 +1676,7 @@ async function openTool(args: Args): Promise<string> {
   // The header already says where the page is; "Navigated to" would only
   // echo a redirect or a trailing slash.
   return [
-    header(useTabsStore.getState().tabs[id] ?? tab),
+    header(host.tab(id) ?? tab),
     ...(reload ? ["Reloaded: it was already open."] : []),
     ...(existing && !reload
       ? [
@@ -1710,10 +1695,9 @@ function errorsTool(args: Args): string {
   const level = args.level ?? (args.warnings ? "warning" : "error");
   const rank = LEVELS.indexOf(level as (typeof LEVELS)[number]);
   if (rank < 0) throw new Error(`level must be one of ${LEVELS.join(", ")}.`);
-  const { entriesByTab, logsByTab } = useConsoleStore.getState();
-  const entries = entriesByTab[tab.id] ?? [];
+  const entries = host.consoleEntries(tab.id);
   const warnings = entries.filter((e) => e.level === "warning");
-  const logs = (logsByTab[tab.id] ?? []).filter((e) => rank >= LEVELS.indexOf(e.level));
+  const logs = host.consoleLogs(tab.id).filter((e) => rank >= LEVELS.indexOf(e.level));
   const older = logs.length - MAX_ROWS;
   const logLines = logs
     .slice(-MAX_ROWS)
@@ -1741,7 +1725,7 @@ function errorsTool(args: Args): string {
 }
 
 async function requestDetail(tab: Tab, entry: NetworkLogEntry): Promise<string> {
-  const n = await withBody(entry);
+  const n = await host.withBody(entry);
   const body = n.bodyEvicted
     ? "(body dropped to save memory; only the 50 newest response bodies are kept)"
     : n.body
@@ -1796,9 +1780,8 @@ function socketDetail(s: SocketLog, now: number, all = false): string {
 
 async function networkTool(args: Args): Promise<string> {
   const tab = tabOf(args);
-  const { entriesByTab, socketsByTab } = useNetworkStore.getState();
-  const rows = entriesByTab[tab.id] ?? [];
-  const sockets = socketsByTab[tab.id] ?? [];
+  const rows = host.networkRows(tab.id);
+  const sockets = host.sockets(tab.id);
   if (typeof args.id === "string" && args.id) {
     const ws = sockets.find((s) => s.id === args.id);
     if (ws) return `${header(tab)}\n${socketDetail(ws, Date.now(), !!args.all)}`;
@@ -1843,9 +1826,9 @@ async function networkTool(args: Args): Promise<string> {
 async function unemulate(tabId: string): Promise<void> {
   const current = emulated.get(tabId);
   if (!current) return;
-  await tabCdp(tabId, "Emulation.setUserAgentOverride", { userAgent: current.originalUa });
-  await tabCdp(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false });
-  await tabCdp(tabId, "Emulation.clearDeviceMetricsOverride");
+  await host.cdp(tabId, "Emulation.setUserAgentOverride", { userAgent: current.originalUa });
+  await host.cdp(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false });
+  await host.cdp(tabId, "Emulation.clearDeviceMetricsOverride");
   emulated.delete(tabId);
 }
 
@@ -1859,7 +1842,7 @@ const scriptSized = new Map<number, Set<string>>();
 async function viewportTool(args: Args, quiet = false): Promise<string> {
   const tab = tabOf(args);
   await showTab(tab);
-  const urlBefore = (useTabsStore.getState().tabs[tab.id] ?? tab).url;
+  const urlBefore = (host.tab(tab.id) ?? tab).url;
   const device = typeof args.device === "string" ? args.device.trim() : "";
   const current = emulated.get(tab.id);
 
@@ -1873,7 +1856,7 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
   if (device) {
     preset = findDevice(device);
     if (!preset) {
-      const names = ALL_DEVICES.map((d) => d.label).join(", ");
+      const names = host.devices().map((d) => d.label).join(", ");
       throw new Error(`No device "${device}". Devices: ${names}. Or pass width and height.`);
     }
   } else if (typeof args.width === "number" && typeof args.height === "number") {
@@ -1895,7 +1878,7 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
     current?.originalUa ??
     String(
       (
-        await tabCdp<{ result: { value?: unknown } }>(tab.id, "Runtime.evaluate", {
+        await host.cdp<{ result: { value?: unknown } }>(tab.id, "Runtime.evaluate", {
           expression: "navigator.userAgent",
           returnByValue: true,
         })
@@ -1903,14 +1886,14 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
     );
   // User agent and touch before the size: the size change fires the page's
   // resize handlers, and they should already see the device they're on.
-  await tabCdp(tab.id, "Emulation.setUserAgentOverride", {
+  await host.cdp(tab.id, "Emulation.setUserAgentOverride", {
     userAgent: preset.userAgent ?? originalUa,
   });
-  await tabCdp(tab.id, "Emulation.setTouchEmulationEnabled", {
+  await host.cdp(tab.id, "Emulation.setTouchEmulationEnabled", {
     enabled: preset.touch,
     ...(preset.touch ? { maxTouchPoints: 5 } : {}),
   });
-  await tabCdp(tab.id, "Emulation.setDeviceMetricsOverride", {
+  await host.cdp(tab.id, "Emulation.setDeviceMetricsOverride", {
     width: preset.width,
     height: preset.height,
     deviceScaleFactor: preset.deviceScaleFactor,
@@ -1918,7 +1901,7 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
   });
   // Without this, Chromium's mobile shrink-to-fit zooms out a page that
   // overflows (see docs/architecture.md, Viewport emulation).
-  await tabCdp(tab.id, "Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+  await host.cdp(tab.id, "Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
   emulated.set(tab.id, { ...preset, originalUa });
   // A script's setViewportSize wants the size, not a report of the page.
   if (quiet) return "";
@@ -1984,29 +1967,29 @@ const GROW_SCROLLER = `(() => {
 async function screenshotTool(args: Args): Promise<string> {
   const tab = tabOf(args);
   // The agent wants the page, not its own action marks. ponytail: top document only.
-  await tabCdp(tab.id, "Runtime.evaluate", {
+  await host.cdp(tab.id, "Runtime.evaluate", {
     expression: `document.querySelectorAll("zynlex-agent-mark").forEach((m) => m.remove())`,
   }).catch(() => {});
   if (args.ref == null && !args.full) {
-    const path = await captureScreenshot(tab.id, "agent");
+    const path = await host.screenshot(tab.id);
     return `${header(tab)}\nSaved ${path}${await pixelScale(tab.id)}`;
   }
   if (args.ref == null) {
     // An app that scrolls inside its own container (Streamlit, dashboards)
     // has a page no taller than the window: let that container grow for the
     // shot, then put everything back.
-    const grown = await tabCdp<Evaluated>(tab.id, "Runtime.evaluate", {
+    const grown = await host.cdp<Evaluated>(tab.id, "Runtime.evaluate", {
       expression: GROW_SCROLLER,
       returnByValue: true,
     }).catch(() => null);
     const inner = typeof grown?.result.value === "string" ? grown.result.value : "";
     try {
-      const path = await captureScreenshot(tab.id, "agent-full");
+      const path = await host.screenshot(tab.id, { full: true });
       const whole = inner ? `, with all of ${inner}, which scrolls on its own` : "";
       return `${header(tab)}\nSaved ${path} (whole page${whole})${await pixelScale(tab.id)}`;
     } finally {
       if (inner) {
-        await tabCdp(tab.id, "Runtime.evaluate", {
+        await host.cdp(tab.id, "Runtime.evaluate", {
           expression: "window.__zynlexUngrow?.()",
         }).catch(() => {});
       }
@@ -2018,18 +2001,18 @@ async function screenshotTool(args: Args): Promise<string> {
   try {
     // Scrolled into view first, so lazy content in it has loaded and it's
     // laid out where the user would see it.
-    await tabCdp(tab.id, "DOM.scrollIntoViewIfNeeded", { backendNodeId: ref });
-    const { quads } = await tabCdp<{ quads: number[][] }>(tab.id, "DOM.getContentQuads", {
+    await host.cdp(tab.id, "DOM.scrollIntoViewIfNeeded", { backendNodeId: ref });
+    const { quads } = await host.cdp<{ quads: number[][] }>(tab.id, "DOM.getContentQuads", {
       backendNodeId: ref,
     });
-    const m = await tabCdp<LayoutMetrics>(tab.id, "Page.getLayoutMetrics");
+    const m = await host.cdp<LayoutMetrics>(tab.id, "Page.getLayoutMetrics");
     const vp = m.cssLayoutViewport ?? m.layoutViewport;
     clip = clipRect(quads, { x: vp?.pageX ?? 0, y: vp?.pageY ?? 0 });
   } catch (err) {
     await rethrowStale(tab, ref, err);
   }
   if (!clip) throw new Error(`e${ref} has no box on screen (hidden or zero-size).`);
-  const path = await captureScreenshot(tab.id, "agent", clip);
+  const path = await host.screenshot(tab.id, { clip });
   return `${header(tab)}\nSaved ${path} (e${ref}, ${clip.width}×${clip.height})${await pixelScale(tab.id)}`;
 }
 
@@ -2039,7 +2022,7 @@ async function screenshotTool(args: Args): Promise<string> {
  * otherwise reads every size 25% too big.
  */
 async function pixelScale(tabId: string): Promise<string> {
-  const r = await tabCdp<Evaluated>(tabId, "Runtime.evaluate", {
+  const r = await host.cdp<Evaluated>(tabId, "Runtime.evaluate", {
     expression: "devicePixelRatio",
     returnByValue: true,
   }).catch(() => null);
@@ -2102,7 +2085,7 @@ async function evaluateIn(
   // came back as `{}`. Take a handle instead, await it if it's a promise, then
   // read the value.
   const call = async (): Promise<Evaluated> => {
-    const r = await tabCdp<Evaluated>(tabId, "Runtime.evaluate", {
+    const r = await host.cdp<Evaluated>(tabId, "Runtime.evaluate", {
       expression,
       objectGroup: EVAL_GROUP,
       replMode: true,
@@ -2111,11 +2094,11 @@ async function evaluateIn(
     const id = r.result.objectId;
     if (r.exceptionDetails || !id) return r;
     return r.result.subtype === "promise"
-      ? tabCdp<Evaluated>(tabId, "Runtime.awaitPromise", {
+      ? host.cdp<Evaluated>(tabId, "Runtime.awaitPromise", {
           promiseObjectId: id,
           returnByValue: true,
         })
-      : tabCdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
+      : host.cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
           objectId: id,
           functionDeclaration: "function () { return this; }",
           returnByValue: true,
@@ -2123,7 +2106,7 @@ async function evaluateIn(
   };
   return Promise.race([orDialog(tabId, call()), sleep(EVAL_TIMEOUT).then(() => null)]).finally(
     () => {
-      tabCdp(tabId, "Runtime.releaseObjectGroup", { objectGroup: EVAL_GROUP }).catch(() => {});
+      host.cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup: EVAL_GROUP }).catch(() => {});
     },
   );
 }
@@ -2158,16 +2141,16 @@ function originOf(url: string, base: string): string {
 
 async function gotoNewTab(args: Args): Promise<string> {
   const url = openUrl(args);
-  if (!url || !agentCanUse(url, useWorkspacesStore.getState().activeWorkspaceId)) {
-    throw new Error(`goto only takes URLs in your scope: ${SCOPE}.`);
+  if (!url || !host.canUse(url, host.activeScope())) {
+    throw new Error(`goto only takes URLs in your scope: ${host.scope}.`);
   }
-  const id = openTab({ url });
+  const id = host.openTab(url);
   markAgentOpened(id);
-  const tab: AgentTab = { ...useTabsStore.getState().tabs[id], client: clientOf(args) };
+  const tab: AgentTab = { ...openedTab(id), client: clientOf(args) };
   await showTab(tab);
   await sleep(150);
   const unsettled = await settle(id);
-  const now = useTabsStore.getState().tabs[id]?.url ?? url;
+  const now = host.tab(id)?.url ?? url;
   return JSON.stringify({ url: now, unsettled, dialog: dialogs.get(id) ?? null });
 }
 
@@ -2177,7 +2160,7 @@ const FIND_TIMEOUT = 10_000;
 /** " On the page: …" (its visible controls), or "" if the page can't be read. */
 async function pageHint(tabId: string): Promise<string> {
   try {
-    const r = await tabCdp<Evaluated>(tabId, "Runtime.evaluate", {
+    const r = await host.cdp<Evaluated>(tabId, "Runtime.evaluate", {
       expression: HINT,
       returnByValue: true,
     });
@@ -2196,7 +2179,7 @@ async function findRef(tab: Tab, sel: string, nth: number | null): Promise<numbe
     if (dialogs.has(tab.id)) throw new Error(dialogNote(tab.id) ?? "A dialog is open.");
     let r: Evaluated;
     try {
-      r = await tabCdp<Evaluated>(tab.id, "Runtime.evaluate", {
+      r = await host.cdp<Evaluated>(tab.id, "Runtime.evaluate", {
         expression: findExpression(sel, nth),
         objectGroup: EVAL_GROUP,
       });
@@ -2209,7 +2192,7 @@ async function findRef(tab: Tab, sel: string, nth: number | null): Promise<numbe
       throw new Error(`Bad selector ${JSON.stringify(sel)}: ${threw(r.exceptionDetails)}`);
     }
     if (r.result.subtype === "node" && r.result.objectId) {
-      const { node } = await tabCdp<{ node: { backendNodeId: number } }>(
+      const { node } = await host.cdp<{ node: { backendNodeId: number } }>(
         tab.id,
         "DOM.describeNode",
         { objectId: r.result.objectId },
@@ -2275,10 +2258,10 @@ async function pageTool(args: Args): Promise<string> {
         // Playwright's type()/keyboard.type(): adds to what's there, one
         // character (one input event) at a time, `delay` ms apart, so a
         // search box's per-keystroke requests race as they do for a person.
-        if (ref != null) await tabCdp(tab.id, "DOM.focus", { backendNodeId: ref });
+        if (ref != null) await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
         const delay = Math.min(Math.max(Number(args.delay) || 0, 0), 1000);
         for (const ch of text) {
-          const r = await orDialog(tab.id, tabCdp(tab.id, "Input.insertText", { text: ch }));
+          const r = await orDialog(tab.id, host.cdp(tab.id, "Input.insertText", { text: ch }));
           if (r === DIALOG) break;
           if (delay) await sleep(delay);
         }
@@ -2302,7 +2285,7 @@ async function pageTool(args: Args): Promise<string> {
     case "responses": {
       // waitForResponse(): the tab's finished requests newer than `since` (the N of net-N).
       const num = (id: string) => Number(id.slice(4)) || 0;
-      const rows = useNetworkStore.getState().entriesByTab[tab.id] ?? [];
+      const rows = host.networkRows(tab.id);
       const last = rows.length ? num(rows[rows.length - 1].id) : 0;
       if (typeof args.since !== "number") return out({ last });
       const since = args.since;
@@ -2312,10 +2295,10 @@ async function pageTool(args: Args): Promise<string> {
       return out({ last, list });
     }
     case "body": {
-      const rows = useNetworkStore.getState().entriesByTab[tab.id] ?? [];
+      const rows = host.networkRows(tab.id);
       const hit = rows.find((n) => n.id === args.id);
       if (!hit) throw new Error(`No response ${String(args.id)} in this tab.`);
-      const n = await withBody(hit);
+      const n = await host.withBody(hit);
       if (n.bodyEvicted) throw new Error("That response's body was dropped to save memory.");
       // Playwright's headers(): lower-case names, repeated ones joined.
       const headers: Record<string, string> = {};
@@ -2334,20 +2317,20 @@ async function pageTool(args: Args): Promise<string> {
     }
     case "cookies": {
       // context().cookies(): the tab's own URL's cookies (httpOnly ones too), nothing wider.
-      const url = (useTabsStore.getState().tabs[tab.id] ?? tab).url;
-      const r = await tabCdp<{ cookies: unknown[] }>(tab.id, "Network.getCookies", { urls: [url] });
+      const url = (host.tab(tab.id) ?? tab).url;
+      const r = await host.cdp<{ cookies: unknown[] }>(tab.id, "Network.getCookies", { urls: [url] });
       return out({ value: r.cookies });
     }
     case "goto": {
-      const base = (useTabsStore.getState().tabs[tab.id] ?? tab).url;
+      const base = (host.tab(tab.id) ?? tab).url;
       let url: string;
       try {
         url = new URL(String(args.url ?? ""), base).href;
       } catch {
         throw new Error(`Not a URL: ${JSON.stringify(args.url)}.`);
       }
-      if (!agentCanUse(url, tab.workspaceId)) {
-        throw new Error(`goto only takes URLs in your scope: ${SCOPE}.`);
+      if (!host.canUse(url, tab.workspaceId)) {
+        throw new Error(`goto only takes URLs in your scope: ${host.scope}.`);
       }
       await showTab(tab);
       // The same page again (the usual "run it again" after a fix): reload
@@ -2355,20 +2338,20 @@ async function pageTool(args: Args): Promise<string> {
       // Another #route of it goes there first, or the reload lands on the old route.
       const sameDoc = url.split("#")[0] === base.split("#")[0];
       if (sameDoc && url !== base) {
-        await tabCdp(tab.id, "Runtime.evaluate", {
+        await host.cdp(tab.id, "Runtime.evaluate", {
           expression: `location.href = ${JSON.stringify(url)}`,
         });
       }
-      await (sameDoc ? hardReload(tab.id) : navigateTab(tab.id, url));
+      await (sameDoc ? host.hardReload(tab.id) : host.navigate(tab.id, url));
       await sleep(150);
       const unsettled = await settle(tab.id);
-      const now = useTabsStore.getState().tabs[tab.id]?.url ?? url;
+      const now = host.tab(tab.id)?.url ?? url;
       return out({ url: now, unsettled, dialog: dialogNow() });
     }
     case "reload": {
       await showTab(tab);
       // Past the cache: a script reloads to run code it just changed.
-      await hardReload(tab.id);
+      await host.hardReload(tab.id);
       await sleep(150);
       return out({ unsettled: await settle(tab.id), dialog: dialogNow() });
     }
@@ -2378,7 +2361,7 @@ async function pageTool(args: Args): Promise<string> {
       const d = dialogNow();
       if (!d) throw new Error("No dialog is open in this tab.");
       const accept = args.accept === true;
-      await tabCdp(tab.id, "Page.handleJavaScriptDialog", {
+      await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
         accept,
         ...(d.type === "prompt" && accept && typeof args.text === "string"
           ? { promptText: args.text }
@@ -2389,7 +2372,7 @@ async function pageTool(args: Args): Promise<string> {
       return out({ answered: d, dialog: dialogNow() });
     }
     case "state": {
-      const t = useTabsStore.getState().tabs[tab.id] ?? tab;
+      const t = host.tab(tab.id) ?? tab;
       return out({ url: t.url, title: t.title, tab: shortId(t), dialog: dialogNow() });
     }
     case "problems":
@@ -2439,7 +2422,7 @@ export function waitPending(spec: WaitSpec, pageText: string, url: string): stri
  */
 async function pageText(tabId: string): Promise<string> {
   const nodes = await axTree(tabId);
-  const r = await tabCdp<{ result: { value?: unknown } }>(tabId, "Runtime.evaluate", {
+  const r = await host.cdp<{ result: { value?: unknown } }>(tabId, "Runtime.evaluate", {
     expression: "document.body ? document.body.innerText : ''",
     returnByValue: true,
   });
@@ -2451,13 +2434,13 @@ async function waitForTool(args: Args): Promise<string> {
   const tab = tabOf(args);
   const spec = parseWaitFor(args);
   await showTab(tab);
-  const urlBefore = (useTabsStore.getState().tabs[tab.id] ?? tab).url;
+  const urlBefore = (host.tab(tab.id) ?? tab).url;
   const start = Date.now();
   let pending = waitPending(spec, "", urlBefore);
   let checked = false;
   while (Date.now() - start < spec.timeoutMs) {
     if (dialogs.has(tab.id)) break;
-    const url = (useTabsStore.getState().tabs[tab.id] ?? tab).url;
+    const url = (host.tab(tab.id) ?? tab).url;
     try {
       const text = spec.text || spec.gone ? await orDialog(tab.id, pageText(tab.id)) : "";
       if (text === DIALOG) break;
@@ -2613,9 +2596,10 @@ ${note}`;
     case "wait_for":
       return waitForTool(args);
     case "mock":
-      return mockTool(resolveTab(args.tab), args);
+      return host.mock(resolveTab(args.tab), args);
     case "recording":
-      return recordingTool(args.playwright === true);
+      if (!host.recording) throw new Error("recording needs the ZYNLEX app: it holds the steps a person recorded there.");
+      return host.recording(args.playwright === true);
     case "page":
       return pageTool(args);
     default:

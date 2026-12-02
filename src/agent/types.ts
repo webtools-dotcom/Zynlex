@@ -76,3 +76,50 @@ export interface ClipRect {
   width: number;
   height: number;
 }
+
+/** One WebSocket frame, newest last. */
+export interface SocketFrame {
+  dir: "sent" | "received";
+  at: number;
+  data: string;
+}
+
+/** A tab's WebSocket and its latest frames (CDP Network.webSocket*, see net.rs). */
+export interface SocketLog {
+  /** "ws-3": what the agent passes as `network id`. */
+  id: string;
+  /** CDP's requestId. */
+  socket: string;
+  url: string;
+  state: "connecting" | "open" | "closed" | "error";
+  /** The last frame error, if any. */
+  error: string;
+  openedAt: number;
+  sent: number;
+  received: number;
+  /** The last MAX_FRAMES frames. */
+  frames: SocketFrame[];
+}
+
+export interface DownloadItem {
+  id: string;
+  url: string;
+  filename: string;
+  path: string;
+  status: "active" | "done" | "failed";
+  startedAt: number;
+  /** The tab that started it (absent on items saved before this was kept). */
+  tabId?: string;
+}
+
+/** A process listening on a port (see `port_owners` in ports.rs). */
+export interface PortOwner {
+  port: number;
+  pid: number;
+  /** "node.exe"; empty when the process couldn't be opened. */
+  name: string;
+  exe: string | null;
+  /** Its working directory: usually the project folder. */
+  cwd: string | null;
+  startedMs: number | null;
+}

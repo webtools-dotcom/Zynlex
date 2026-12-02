@@ -6,32 +6,9 @@ import {
   type WebSocketEvent,
 } from "@/services/browser";
 
-import type { NetworkLogEntry } from "@/agent/types";
-export type { NetworkLogEntry };
+import type { NetworkLogEntry, SocketLog } from "@/agent/types";
 
-/** One WebSocket frame, newest last. */
-interface SocketFrame {
-  dir: "sent" | "received";
-  at: number;
-  data: string;
-}
-
-/** A tab's WebSocket and its latest frames (CDP Network.webSocket*, see net.rs). */
-export interface SocketLog {
-  /** "ws-3": what the agent passes as `network id`. */
-  id: string;
-  /** CDP's requestId. */
-  socket: string;
-  url: string;
-  state: "connecting" | "open" | "closed" | "error";
-  /** The last frame error, if any. */
-  error: string;
-  openedAt: number;
-  sent: number;
-  received: number;
-  /** The last MAX_FRAMES frames. */
-  frames: SocketFrame[];
-}
+export type { NetworkLogEntry, SocketLog };
 
 interface NetworkStore {
   entriesByTab: Record<string, NetworkLogEntry[]>;
