@@ -1,6 +1,6 @@
 # Plan: the ZYNLEX engine, headless, on any OS and in CI
 
-**Status:** approved direction (path B, 2026-12-02). Phase 0 in progress.
+**Status:** approved direction (path B, 2026-12-02). Phase 0 done (GO); Phase 1 done on branch `feat/agent-engine` pending the live app check.
 **Owner:** webtools-dotcom. This file is the single source of truth for the work;
 each phase ends by updating its checklist here.
 
@@ -100,29 +100,34 @@ Each phase is its own PR, green CI, no desktop behaviour change unless stated.
 
 Answer the risky questions before touching the repo:
 
-- [ ] Launch headless Chrome from Node 24 with no dependencies (find the binary,
+- [x] Launch headless Chrome from Node 24 with no dependencies (find the binary,
       `--remote-debugging-pipe` or port), drive it with the global `WebSocket`.
-- [ ] Run `zynlex-script.js` unchanged in `quickjs-emscripten`, with a synchronous
+- [x] Run `zynlex-script.js` unchanged in `quickjs-emscripten`, with a synchronous
       `__host` (asyncify or a worker + `Atomics.wait`), 64 MB and 90 s limits.
-- [ ] Hand-port the minimum page ops (goto, fill, click, waitForResponse, locator
+- [x] Hand-port the minimum page ops (goto, fill, click, waitForResponse, locator
       reads) over CDP and fix the benchmark's `comments` bug with Claude Code through
       a minimal MCP server: same 2 calls, similar tokens to desktop.
-- [ ] Mocks through `Fetch` work for a fetch()/XHR request.
-- [ ] Same on a Linux runner (GitHub Actions ubuntu-latest).
+- [x] Mocks through `Fetch` work for a fetch()/XHR request.
+- [x] Same on a Linux runner (GitHub Actions ubuntu-latest). Windows too; macOS waiting for a runner.
 
 **Exit:** a written go/no-go in the spike's `RESULTS.md`. If tokens or reliability
 don't hold, we stop here and rethink before any refactor.
 
+**Result (2026-12-02): GO.** `D:\PROJECT-TESTINGS\headless-spike\RESULTS.md`: the script
+sandbox gives byte-identical replies to the Rust one; the `comments` benchmark task, 3/3
+fixed headless, 2 browser calls, 111–113k tokens (desktop: 128–169k); mocks work
+through `Fetch`; passes on ubuntu and windows runners.
+
 ### Phase 1: engine extraction (desktop only), ~1 week
 
-- [ ] `Host` interface; `DesktopHost` wrapping today's stores and commands.
-- [ ] Move host-agnostic modules into `src/agent/` (snapshot, query, output,
+- [x] `Host` interface; `DesktopHost` wrapping today's stores and commands.
+- [x] Move host-agnostic modules into `src/agent/` (snapshot, query, output,
       error groups, pause logic where generic, page ops, tool handlers), tool by tool,
       tests moving with them. `agent.test.ts` keeps passing at every commit.
-- [ ] Port the mock/header URL matcher from `net.rs` to TS (`src/agent/match.ts`),
+- [x] Port the mock/header URL matcher from `net.rs` to TS (`src/agent/match.ts`),
       with the Rust tests copied as TS tests. Rust keeps its own for interception.
-- [ ] Shared `tools.json` + `zynlex-script.js` in `src/agent/`; Rust reads them.
-- [ ] Biome rule that keeps `src/agent/` free of app imports.
+- [x] Shared `tools.json` + `zynlex-script.js` in `src/agent/`; Rust reads them.
+- [x] Biome rule that keeps `src/agent/` free of app imports.
 
 **Exit:** release as a normal desktop patch; full test suite and a live agent run
 in the app behave exactly as before.
