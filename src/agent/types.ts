@@ -78,7 +78,7 @@ export interface ClipRect {
 }
 
 /** One WebSocket frame, newest last. */
-export interface SocketFrame {
+interface SocketFrame {
   dir: "sent" | "received";
   at: number;
   data: string;

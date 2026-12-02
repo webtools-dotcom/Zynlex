@@ -31,7 +31,7 @@ export interface HostTab {
 }
 
 /** A request that can change a server (not GET/HEAD/OPTIONS), kept across page loads. */
-export interface HostWrite {
+interface HostWrite {
   /** Increases with every write. */
   n: number;
   tabId: string;
@@ -42,7 +42,7 @@ export interface HostWrite {
 }
 
 /** A dev server listening on this machine. */
-export interface HostServer {
+interface HostServer {
   port: number;
   protocol: string;
   title: string | null;
