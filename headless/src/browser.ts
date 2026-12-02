@@ -34,7 +34,7 @@ const CANDIDATES: Record<string, string[]> = {
 };
 
 /** The browser to launch: `explicit`, then $ZYNLEX_BROWSER, then the usual install paths. */
-export function findBrowser(explicit?: string): string {
+function findBrowser(explicit?: string): string {
   const pick = explicit || process.env.ZYNLEX_BROWSER;
   if (pick) {
     if (!existsSync(pick)) throw new Error(`No browser at ${pick}.`);

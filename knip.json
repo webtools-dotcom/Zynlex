@@ -9,10 +9,11 @@
     "headless": {
       "entry": [
         "src/cli.ts",
+        "src/sandbox-worker.mjs",
         "test/**/*.test.ts"
       ],
       "project": [
-        "src/**/*.ts",
+        "src/**/*.{ts,mjs}",
         "test/**/*.ts"
       ]
     }
