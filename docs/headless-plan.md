@@ -89,8 +89,8 @@ Measured from `src/lib/agent.ts` today:
 - `src/lib/desktopHost.ts`: DesktopHost (the app keeps working through it).
 - `headless/`: the Node package `zynlex` (bin `zynlex`), bundled with esbuild from
   `headless/src` + `src/agent`. Becomes a pnpm workspace package.
-- `src-tauri/src/bin/zynlex-script.js` and `tools.json` move to `src/agent/` and are
-  `include_str!`'d by Rust from there.
+- `src/agent/script-runtime.js` and `src/agent/tools.json` are shared: Rust
+  `include_str!`s them.
 
 ## Phases
 
