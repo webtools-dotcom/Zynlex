@@ -1,6 +1,6 @@
 # Plan: the ZYNLEX engine, headless, on any OS and in CI
 
-**Status:** approved direction (path B, 2026-12-02). Phase 0 done (GO); Phase 1 done on branch `feat/agent-engine` pending the live app check.
+**Status:** approved direction (path B, 2026-12-02). Phases 0–3 done on branch `feat/agent-engine`; Phase 4 in progress.
 **Owner:** webtools-dotcom. This file is the single source of truth for the work;
 each phase ends by updating its checklist here.
 
@@ -129,35 +129,44 @@ through `Fetch`; passes on ubuntu and windows runners.
 - [x] Shared `tools.json` + `zynlex-script.js` in `src/agent/`; Rust reads them.
 - [x] Biome rule that keeps `src/agent/` free of app imports.
 
+**Result (2026-12-02):** done. Live check, the desktop app built from the branch with Claude Code
+on comments/cancel/mobile: 3/3 fixed, 129k/152k/130k tokens (the 2026-11-17 range was
+128–169k / 248–375k / 214–413k).
+
 **Exit:** release as a normal desktop patch; full test suite and a live agent run
 in the app behave exactly as before.
 
 ### Phase 2: CdpHost, ~1–2 weeks
 
-- [ ] Browser launch/attach: system Chrome, Edge, Chromium; `--browser <path>`;
+- [x] Browser launch/attach: system Chrome, Edge, Chromium; `--browser <path>`;
       `--cdp <ws url>` to attach to a running one; clear error if none found.
-- [ ] Tabs from targets; popups become tabs; one browser context per MCP session.
-- [ ] Network log + bodies + pending requests + writes + WebSockets from `Network.*`.
-- [ ] Console and failed requests from `Runtime.*`/`Log.*`, into the same error groups.
-- [ ] Mocks and header rules via `Fetch`; dialogs; screenshots; downloads; viewport.
-- [ ] Settle rule on CDP data.
-- [ ] Integration tests: the engine against real headless Chrome and a local fixture
+- [x] Tabs from targets; popups become tabs; one browser context per MCP session.
+- [x] Network log + bodies + pending requests + writes + WebSockets from `Network.*`.
+- [x] Console and failed requests from `Runtime.*`/`Log.*`, into the same error groups.
+- [x] Mocks and header rules via `Fetch`; dialogs; screenshots; downloads; viewport.
+- [x] Settle rule on CDP data.
+- [x] Integration tests: the engine against real headless Chrome and a local fixture
       app (from `benchmark/fixture*`), run in CI.
 
 ### Phase 3: Node MCP server and script sandbox, ~1 week
 
-- [ ] `zynlex mcp`: stdio MCP (initialize, tools/list, tools/call, ping), same
+- [x] `zynlex mcp`: stdio MCP (initialize, tools/list, tools/call, ping), same
       instructions and tool list as desktop minus desktop-only tools.
-- [ ] Script sandbox on `quickjs-emscripten`: same limits, same failure report
+- [x] Script sandbox on `quickjs-emscripten`: same limits, same failure report
       ("Done before it failed / Sent before it failed").
-- [ ] Parity suite: the Rust `zynlex-mcp` script tests, rerun against the Node server.
-- [ ] Flags: `--headed` (watch it locally), `--allow <origin>`, `--browser`, `--cdp`,
+- [x] Parity suite: the Rust `zynlex-mcp` script tests, rerun against the Node server.
+
+**Result (2026-12-02):** `npx zynlex mcp` (full tool list) with Claude Code on
+comments/cancel/mobile: 3/3 fixed, 126k/154k/130k tokens, 2–3 browser calls, the same as
+the desktop app on the same tasks. 17 headless tests (engine on real Chrome, the built
+server over stdio, sandbox parity) plus the app's 314.
+- [x] Flags: `--headed` (watch it locally), `--allow <origin>`, `--browser`, `--cdp`,
       `--viewport`, `--out <dir>` for screenshots and spilled output.
 
 ### Phase 4: packaging and CI, ~1 week
 
 - [ ] npm package `zynlex` (name is free; publish needs the owner's npm account).
-- [ ] CI matrix: ubuntu, macOS, Windows run the integration tests on every PR.
+- [x] CI matrix: ubuntu, macOS, Windows run the integration tests on every PR.
 - [ ] Release workflow publishes to npm on tag, alongside the desktop installers.
 - [ ] GitHub Action example (`examples/agent-pr-check.yml`): Claude Code starts the
       app under test, uses `npx zynlex mcp`, comments what it found on the PR.
