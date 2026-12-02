@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RawEvent } from "./agentRecord";
+import type { RawEvent } from "@/agent/record";
 
 // A fake page behind CDP: what the listener has buffered, and per element its
 // backendNodeId, attributes and accessibility node.

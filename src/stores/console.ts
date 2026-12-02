@@ -1,21 +1,8 @@
 import { create } from "zustand";
-import { recordEntry } from "@/lib/errorGroups";
+import { recordEntry } from "@/agent/errorGroups";
 
-/** One console message, as console.rs forwards it. */
-export interface ConsoleEntry {
-  id: string;
-  tabId: string;
-  /** log/info arrive only while an agent is connected (console.rs) and go to `logsByTab`. */
-  level: "error" | "warning" | "info" | "log";
-  /** "exception", "console", or Chromium's log source ("network", "security", …). */
-  source: string;
-  text: string;
-  url: string;
-  line: number | null;
-  ts: number;
-  /** Identical messages in a row collapse into one entry. */
-  count: number;
-}
+import type { ConsoleEntry } from "@/agent/types";
+export type { ConsoleEntry };
 
 interface ConsoleCounts {
   errors: number;
@@ -71,7 +58,7 @@ export const useConsoleStore = create<ConsoleStore>()((set) => ({
   logsByTab: {},
   countsByTab: {},
   add: (entry) => {
-    // The agent's grouped log, which outlives page loads (lib/errorGroups.ts).
+    // The agent's grouped log, which outlives page loads (agent/errorGroups.ts).
     recordEntry(entry);
     set((s) => {
       if (entry.level === "info" || entry.level === "log") {

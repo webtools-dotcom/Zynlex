@@ -6,31 +6,8 @@ import {
   type WebSocketEvent,
 } from "@/services/browser";
 
-export interface NetworkLogEntry {
-  id: string;
-  tabId: string;
-  method: string;
-  url: string;
-  statusCode: number;
-  reasonPhrase: string;
-  resourceType: string;
-  durationMs: number;
-  contentLength: number;
-  /** The request's Referer header. WebView2 exposes no true initiator. */
-  referrer: string;
-  /** A list, not a map — repeated headers (notably `Set-Cookie`) are the point. */
-  headers: [string, string][];
-  /** Empty in the store: the text stays in Rust until `withBody` fetches it. */
-  body: string;
-  /** What `withBody` fetches by. Absent or 0 = the response had no body. */
-  bodyId?: number;
-  /** Body hit the 64 KB capture cap and this is the leading slice. */
-  bodyTruncated: boolean;
-  /** Set by `withBody` when Rust no longer has the body (it keeps the newest 50 per tab). */
-  bodyEvicted: boolean;
-  /** Served by a mock rule, never reached the network. */
-  mocked?: boolean;
-}
+import type { NetworkLogEntry } from "@/agent/types";
+export type { NetworkLogEntry };
 
 /** One WebSocket frame, newest last. */
 interface SocketFrame {

@@ -11,8 +11,8 @@
  * failed request by method + URL path + status. Each group remembers how much
  * of it the agent was already shown, so a repeat costs one short `(+3)` line.
  */
-import type { ConsoleEntry } from "@/stores/console";
-import type { NetworkLogEntry } from "@/stores/network";
+import type { ConsoleEntry } from "@/agent/types";
+import type { NetworkLogEntry } from "@/agent/types";
 
 type Recorded = Pick<ConsoleEntry, "tabId" | "level" | "source" | "text" | "url" | "line">;
 

@@ -4,7 +4,7 @@
 // input, settling and dialog handling as `act`. The host gives four
 // functions: __host(tool, argsJson) -> '{"ok":bool,"text":string}',
 // __sleep(ms), __tab (the tab id or ""), and nothing else: no files, no network.
-// Selectors are resolved in the page by src/lib/agentQuery.ts.
+// Selectors are resolved in the page by src/agent/query.ts.
 "use strict";
 const __logs = [];
 const __notes = [];

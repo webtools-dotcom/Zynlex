@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Recording } from "@/lib/agentRecord";
+import type { Recording } from "@/agent/record";
 
 /**
  * The developer's latest step recording for agents (recorder.ts). In memory

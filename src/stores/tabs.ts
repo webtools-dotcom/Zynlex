@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 import type { Tab, NewTabOptions } from "@/types";
 import { useNetworkStore } from "@/stores/network";
 import { useConsoleStore } from "@/stores/console";
-import { forgetTab } from "@/lib/errorGroups";
+import { forgetTab } from "@/agent/errorGroups";
 
 function buildTab(workspaceId: string, opts: NewTabOptions = {}): Tab {
   return {

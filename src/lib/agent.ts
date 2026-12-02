@@ -13,7 +13,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { DEVICE_PRESETS, type DevicePreset } from "@/components/panels/ViewportPresets";
 import { getActiveTabId } from "@/hooks/useActiveScope";
 import { withFlags } from "@/lib/agentFlags";
-import { clipRect, cutForInline, MAX_BODY, MAX_LINES, uploadPaths } from "@/lib/agentOutput";
+import { clipRect, cutForInline, MAX_BODY, MAX_LINES, uploadPaths } from "@/agent/output";
 import {
   actsOnPage,
   cancelPause,
@@ -21,7 +21,7 @@ import {
   PAUSED_REPLY,
   tookOverLine,
 } from "@/lib/agentPause";
-import { findError, findExpression, HINT, parseSelector, QUERY } from "@/lib/agentQuery";
+import { findError, findExpression, HINT, parseSelector, QUERY } from "@/agent/query";
 import { dropAgentRules, mockTool } from "@/lib/agentRules";
 import { agentCanUse, SCOPE } from "@/lib/agentScope";
 import {
@@ -33,15 +33,15 @@ import {
   mergeFrames,
   refNamed,
   refNames,
-} from "@/lib/agentSnapshot";
+} from "@/agent/snapshot";
 import {
   forgetAgentTab,
   isAgentOpened,
   markAgentOpened,
   popupMark,
   takePopups,
-} from "@/lib/agentTabs";
-import { forgetReported, isFailedRow, report, tabProblems } from "@/lib/errorGroups";
+} from "@/agent/popups";
+import { forgetReported, isFailedRow, report, tabProblems } from "@/agent/errorGroups";
 import { recordingTool } from "@/lib/recorder";
 import { closeTab, openTab } from "@/lib/tabActions";
 import { isLoopbackUrl } from "@/lib/url";
@@ -338,7 +338,7 @@ function origin(tab: Tab): string {
 }
 
 /**
- * The tab's errors and failed requests, grouped (lib/errorGroups.ts), as
+ * The tab's errors and failed requests, grouped (agent/errorGroups.ts), as
  * lines, and marked as shown. `delta`: only what's new or grew since the last
  * report; otherwise everything on the current page too.
  */

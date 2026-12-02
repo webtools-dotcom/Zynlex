@@ -11,7 +11,7 @@
  * `Input.dispatchMouseEvent` clicks after it's turned off.
  */
 import { getActiveTabId } from "@/hooks/useActiveScope";
-import { type AXNode, INTERACTIVE } from "@/lib/agentSnapshot";
+import { type AXNode, INTERACTIVE } from "@/agent/snapshot";
 import { agentCanUse } from "@/lib/agentScope";
 import { tabCdp } from "@/services/browser";
 import { type AgentFlag, type FlagTarget, useAgentFlagsStore } from "@/stores/agentFlags";

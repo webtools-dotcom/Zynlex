@@ -103,13 +103,8 @@ export async function captureScreenshot(
   return invoke<string>("browser_capture_screenshot", { tabId, kind, clip: clip ?? null });
 }
 
-/** A screenshot area in page (document) CSS pixels. */
-export interface ClipRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import type { ClipRect } from "@/agent/types";
+export type { ClipRect };
 
 /** Works when the app's document isn't focused, unlike navigator.clipboard. */
 export async function copyText(text: string): Promise<void> {

@@ -1,22 +1,8 @@
 import { createWorkspaceRulesStore } from "@/stores/workspaceRules";
 import type { NetworkLogEntry } from "@/stores/network";
 
-/** Mirrors `MockRule` in src-tauri/src/commands/browser/net.rs. */
-export interface MockRule {
-  id: string;
-  /** Required — Rust ignores blank and bare-`*` patterns (they'd replace the page itself). */
-  pattern: string;
-  /** Empty = any method. */
-  method: string;
-  status: number;
-  /** Empty = application/json. */
-  contentType: string;
-  body: string;
-  delayMs: number;
-  enabled: boolean;
-  /** Added by an AI agent; not persisted (see workspaceRules). Rust ignores it. */
-  agent?: boolean;
-}
+import type { MockRule } from "@/agent/types";
+export type { MockRule };
 
 export const useMocksStore = createWorkspaceRulesStore<MockRule>("zynlex-mock-rules");
 

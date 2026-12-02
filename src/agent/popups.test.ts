@@ -6,7 +6,7 @@ import {
   notePopup,
   popupMark,
   takePopups,
-} from "./agentTabs";
+} from "@/agent/popups";
 
 describe("agent tab bookkeeping", () => {
   it("credits an action only with popups its own tab opened after it started", () => {

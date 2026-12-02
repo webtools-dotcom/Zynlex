@@ -7,7 +7,7 @@ import {
   mergeFrames,
   refNamed,
   refNames,
-} from "./agentSnapshot";
+} from "@/agent/snapshot";
 
 let next = 0;
 const node = (

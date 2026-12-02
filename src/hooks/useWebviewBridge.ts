@@ -65,8 +65,8 @@ import { type HiddenTab, memoryLevel, planHiddenTabs } from "@/lib/memoryPolicy"
 import { isLoopbackUrl, titleFromUrl } from "@/lib/url";
 import { openTab } from "@/lib/tabActions";
 import { listenForAgents } from "@/lib/agent";
-import { notePageLoad } from "@/lib/errorGroups";
-import { notePopup } from "@/lib/agentTabs";
+import { notePageLoad } from "@/agent/errorGroups";
+import { notePopup } from "@/agent/popups";
 
 let _netEntryId = 0;
 
@@ -387,7 +387,7 @@ export function useWebviewBridge(contentAreaRef: React.RefObject<HTMLDivElement 
     track(
       onNewTabRequested((url, openerTabId) => {
         const id = openTab({ url });
-        // Lets an agent's action report the tab it opened (src/lib/agentTabs.ts).
+        // Lets an agent's action report the tab it opened (src/agent/popups.ts).
         if (openerTabId) notePopup(openerTabId, id, url);
       }),
     );

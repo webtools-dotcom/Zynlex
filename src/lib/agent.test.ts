@@ -114,8 +114,8 @@ import {
   pauseAgent,
   resumeAgent,
 } from "./agentPause";
-import { forgetAgentTab, markAgentOpened, notePopup, popupMark, takePopups } from "./agentTabs";
-import { forgetTab, notePageLoad } from "./errorGroups";
+import { forgetAgentTab, markAgentOpened, notePopup, popupMark, takePopups } from "@/agent/popups";
+import { forgetTab, notePageLoad } from "@/agent/errorGroups";
 
 const tab = (id: string, url: string, lastActiveAt = 0): Tab => ({
   id,
