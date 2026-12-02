@@ -7,12 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.3] - 2026-12-02
+
 ### Fixed
 
-- Every page showed black. Since the WebView2 runtime updated to version 158,
-  the "GPU in main process" switch (on by default) left the page area blank:
-  pages loaded, but nothing reached the screen. The switch is gone, along with
-  its setting, so pages show again without changing anything.
+- Pages showed black. Since the WebView2 runtime updated to version 158, the
+  "GPU in main process" switch (on by default) left the page area blank at
+  random: pages loaded, but nothing reached the screen. The switch is gone,
+  along with its setting, so pages show again without changing anything. On
+  158 it saved under 10 MB, so memory use is about the same.
 
 ## [0.20.2] - 2026-11-22
 
@@ -616,7 +619,8 @@ other people could install.
 - The network log captures fetch and XHR, not images, fonts or stylesheets.
 - JWT signatures are decoded, never verified.
 
-[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.20.2...HEAD
+[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.20.3...HEAD
+[0.20.3]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.3
 [0.20.2]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.2
 [0.20.1]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.1
 [0.20.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.0
