@@ -8,7 +8,10 @@
   "files": {
     "includes": [
       "src/**/*.ts",
-      "src/**/*.tsx"
+      "src/**/*.tsx",
+      "headless/src/**/*.ts",
+      "headless/test/**/*.ts",
+      "!headless/dist"
     ]
   },
   "formatter": {
