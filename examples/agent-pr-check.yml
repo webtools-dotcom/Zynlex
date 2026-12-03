@@ -1,0 +1,54 @@
+# Claude Code checks a pull request's UI in a real browser, and comments what it
+# found. Copy to .github/workflows/agent-pr-check.yml in your repo and adjust the
+# three marked lines (how your app starts, its URL, what to check).
+#
+# The browser is ZYNLEX headless (npx zynlex mcp): the agent reproduces and
+# checks in one `script` call per check, so it spends far fewer tokens than
+# stepping through a page one click per call.
+#
+# Needs: the secret ANTHROPIC_API_KEY. GitHub's ubuntu runners have Chrome.
+name: Agent PR check
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # ▶ How your app starts. It must be serving before the agent runs.
+      - name: Start the app
+        run: |
+          npm ci
+          npm run dev -- --port 3000 > app.log 2>&1 &
+          npx -y wait-on http://localhost:3000 --timeout 120000
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # ▶ What to check, and where the app runs.
+          prompt: |
+            This pull request's app is running at http://localhost:3000.
+            Read the diff, then check in the browser that the changed screens work:
+            the main flow, error states the change touches, and a phone-size view
+            (page.setViewportSize({ width: 375, height: 700 })). Use one `script`
+            call per check. Don't change any code. Comment on the pull request with
+            what you checked and anything broken, with the evidence (the failing
+            request, the error, or what the page showed).
+          claude_args: |
+            --mcp-config '{"mcpServers": {"zynlex": {"command": "npx", "args": ["-y", "zynlex", "mcp"]}}}'
+            --allowedTools "mcp__zynlex"
+            --max-turns 30

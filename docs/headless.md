@@ -35,6 +35,15 @@ Any other MCP client (stdio):
 }
 ```
 
+## In CI
+
+[examples/agent-pr-check.yml](../examples/agent-pr-check.yml) is a GitHub Actions
+workflow where Claude Code (through `anthropics/claude-code-action`) starts your
+app, checks the screens a pull request changed, including a phone-size view, and
+comments what it found. Copy it to `.github/workflows/`, add the secret
+`ANTHROPIC_API_KEY`, and change the three marked lines. GitHub's ubuntu runners
+come with Chrome.
+
 ## Options
 
 ```
