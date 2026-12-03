@@ -9,7 +9,7 @@ server (named "browser" for every MCP tool) or a CLI the agent may run through
 Bash and nothing else. Afterwards grade.mjs checks the fix in a headless Edge.
 Results append to results-<tag>.jsonl; transcripts go to runs-<tag>/<id>/.
 """
-import argparse, json, os, shutil, subprocess, sys, time
+import argparse, json, os, random, re, shutil, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHROME = os.environ.get("CHROME", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe")
@@ -22,9 +22,11 @@ SKILLS_ON = False  # set by --skill or --skills-on: Claude Code's skills enabled
 
 MCP = {
     "zynlex": {"command": ZYNLEX_MCP, "args": []},
+    # ZYNLEX headless: the npm package, pinned (docs/headless.md).
+    "zheadless": {"command": "cmd", "args": ["/c", "npx", "-y", "zynlex@0.20.3", "mcp"]},
     "playwright": {
         "command": "cmd",
-        "args": ["/c", "npx", "-y", "@playwright/mcp@0.0.85", "--browser", "chrome", "--headless", "--isolated"],
+        "args": ["/c", "npx", "-y", "@playwright/mcp@0.0.86", "--browser", "chrome", "--headless", "--isolated"],
     },
     # Playwright MCP driving Cloudflare's Kitesurf engine (github.com/cloudflare/kitesurf) over CDP
     # instead of launching Chrome. The engine must already be running on :8787 (wrangler dev, with
@@ -38,7 +40,7 @@ MCP = {
     },
     "devtools": {
         "command": "cmd",
-        "args": ["/c", "npx", "-y", "chrome-devtools-mcp@1.13.0", "--executablePath", CHROME, "--headless", "--isolated"],
+        "args": ["/c", "npx", "-y", "chrome-devtools-mcp@1.15.0", "--executablePath", CHROME, "--headless", "--isolated"],
     },
 }
 
@@ -125,6 +127,37 @@ def close_zynlex_tabs():
         p.wait(10)
     except Exception as e:  # cleanup must never fail a benchmark run
         print(f"tab cleanup skipped: {e}", file=sys.stderr)
+
+
+class InfraStop(Exception):
+    """The run died for a reason outside the tool under test (usage or rate
+    limit, API overload, no result at all). Its row is not recorded, so a
+    --resume runs it again; the round stops here."""
+
+
+# What Claude Code prints when a run can't go on for account or API reasons.
+INFRA = re.compile(r"usage limit|limit reached|hit your limit|rate.?limit|overloaded|credit balance|"
+                   r"quota|api error: 5\d\d|authentication|invalid api key|please run /login", re.I)
+
+
+def infra_reason(transcript, stats, timed_out):
+    """Why a run must be redone rather than counted, or None."""
+    if timed_out:
+        return None  # a slow run is a result, not an outage
+    tail = ""
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            tail = f.read()[-20000:]
+    except OSError:
+        return "no transcript"
+    if stats.get("turns") is None and stats.get("input_tokens", 0) == 0:
+        m = INFRA.search(tail)
+        return m.group(0) if m else "no result from claude"
+    if stats.get("is_error"):
+        m = INFRA.search(stats.get("answer") or "") or INFRA.search(tail[-3000:])
+        if m:
+            return m.group(0)
+    return None
 
 
 def run_one(tag, tool, task, rep, port, model):
@@ -215,6 +248,9 @@ def run_one(tag, tool, task, rep, port, model):
     server.kill()
 
     stats = summarize(os.path.join(run_dir, "transcript.jsonl"), CLI[tool]["cmd"] if tool in CLI else None)
+    why = infra_reason(os.path.join(run_dir, "transcript.jsonl"), stats, timed_out)
+    if why:
+        raise InfraStop(f"{run_id}: {why}")
     row = {"id": run_id, "tool": tool, "task": task, "rep": rep, "model": model,
            "pass": grade == "PASS", "grade": grade, "timed_out": timed_out,
            "wall_s": round(wall, 1), **stats}
@@ -295,6 +331,9 @@ if __name__ == "__main__":
     # The control for --skill: skills on (Claude Code's built-in ones load
     # too), without the skill under test.
     ap.add_argument("--skills-on", action="store_true")
+    # Tools in a random order per (repeat, task), from this seed, so a resumed
+    # round keeps the same order and no tool always runs first or last.
+    ap.add_argument("--shuffle-seed")
     a = ap.parse_args()
     HOST_PER_RUN = a.host_per_run
     if a.zynlex_mcp:
@@ -309,11 +348,19 @@ if __name__ == "__main__":
     # Repeat-major: an early stop still leaves every (task, tool) evenly covered.
     for rep in range(a.first_rep, a.first_rep + a.repeats):
         for task in a.tasks.split(","):
-            for tool in a.tools.split(","):
+            tools = a.tools.split(",")
+            if a.shuffle_seed:
+                random.Random(f"{a.shuffle_seed}-{rep}-{task}").shuffle(tools)
+            for tool in tools:
                 if f"{tool}-{task}-{rep}" in done:
                     continue
                 n += 1
-                row = run_one(a.tag, tool, task, rep, a.port_base + n, a.model)
+                try:
+                    row = run_one(a.tag, tool, task, rep, a.port_base + n, a.model)
+                except InfraStop as e:
+                    print(f"STOPPED (not recorded, rerun with --resume): {e}", flush=True)
+                    sys.exit(3)
                 print(json.dumps({k: row[k] for k in (
                     "id", "pass", "browser_calls", "other_calls", "input_tokens",
                     "output_tokens", "cost_usd", "wall_s")}), flush=True)
+    print("ROUND COMPLETE", flush=True)

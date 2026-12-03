@@ -2,3 +2,5 @@ node_modules/
 runs-*/
 results-*.jsonl
 __pycache__/
+blind5-state.json
+blind5.log
