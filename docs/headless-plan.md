@@ -1,6 +1,6 @@
 # Plan: the ZYNLEX engine, headless, on any OS and in CI
 
-**Status:** approved direction (path B, 2026-12-02). Phases 0–3 done on branch `feat/agent-engine`; Phase 4 in progress.
+**Status:** approved direction (path B, 2026-12-02). Phases 0–4 done (merged in #96; `zynlex` on npm since 2026-12-02). Phase 5 next.
 **Owner:** webtools-dotcom. This file is the single source of truth for the work;
 each phase ends by updating its checklist here.
 
@@ -165,24 +165,37 @@ server over stdio, sandbox parity) plus the app's 314.
 
 ### Phase 4: packaging and CI, ~1 week
 
-- [ ] npm package `zynlex` (name is free; publish needs the owner's npm account).
+- [x] npm package `zynlex` (name is free; publish needs the owner's npm account).
 - [x] CI matrix: ubuntu, macOS, Windows run the integration tests on every PR.
-- [ ] Release workflow publishes to npm on tag, alongside the desktop installers.
-- [ ] GitHub Action example (`examples/agent-pr-check.yml`): Claude Code starts the
+- [x] Release workflow publishes to npm on tag, alongside the desktop installers.
+- [x] GitHub Action example (`examples/agent-pr-check.yml`): Claude Code starts the
       app under test, uses `npx zynlex mcp`, comments what it found on the PR.
-- [ ] Docs: README section "Headless and CI", `docs/headless.md`, setup lines for each
+- [x] Docs: README section "Headless and CI", `docs/headless.md`, setup lines for each
       agent; desktop Settings → AI agents mentions the headless command.
 
-### Phase 5: benchmark v2 (blind), ~1 week + API budget
+### Phase 5: benchmark v2 (blind, all headless)
 
-- [ ] Freeze the engine version first.
-- [ ] New bug set written by a separate agent that knows nothing about the tools
-      (blind), in a new app; graders written before any tool runs.
-- [ ] All tools headless on the same Linux machine: ZYNLEX headless, Playwright MCP,
-      Chrome DevTools MCP, agent-browser, OpenCode Browse (if it runs headless; if not,
-      say so), random order, 3 runs each.
-- [ ] Publish raw rows, transcripts and harness; leaderboard page on the site.
-- [ ] Rerun on each ZYNLEX release (not weekly, see budget below).
+Protocol, fixed before anything runs (2026-12-03):
+
+- **Frozen versions.** ZYNLEX headless = the npm release at the time (0.20.3 today), no
+  engine change until the round is published. Playwright MCP 0.0.86 (`--headless
+  --isolated`), Chrome DevTools MCP 1.15.0 (`--headless --isolated`), agent-browser 0.45.0
+  (CLI through Bash, as before). OpenCode Browse is left out and the page says why: it
+  drives a real browser through a Chrome extension and has no headless mode.
+- **Blind bugs.** A new app (`benchmark/fixture5`) with 8 bugs a user would report, each
+  visible only by running the app, written by a separate agent told nothing about any
+  browser tool, with its graders, committed before any tool runs. ZYNLEX isn't changed
+  after seeing them.
+- **Runs.** Same harness (`benchmark/run.py`), Claude Code on Sonnet, 3 runs per tool per
+  bug, tools in random order per bug, all on one machine, all headless, so time is
+  comparable too this round.
+- **Cost.** 4 tools x 8 bugs x 3 runs = 96 runs, about US$30.
+- **Published.** Raw rows and transcripts in `benchmark/results/`, the README table and
+  the comparison page updated, a leaderboard section on the site. Rerun per release.
+
+- [ ] Owner OK for the spend (about US$30).
+- [ ] fixture5 + graders written blind, committed.
+- [ ] 96 runs, analysed, published.
 
 ### Phase 6: launch
 
