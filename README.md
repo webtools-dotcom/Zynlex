@@ -27,6 +27,8 @@ then, in a new terminal:
 claude mcp add zynlex zynlex-mcp
 ```
 
+On macOS, Linux or in CI, the same tools run headless: `claude mcp add zynlex -- npx -y zynlex mcp` ([how](#on-macos-linux-or-in-ci-npx-zynlex-mcp)).
+
 <img src=".github/assets/benchmark.svg" alt="Median tokens Claude Code used per bug fixed, on 8 new bugs: ZYNLEX 176k (222k before the fixes those runs led to), OpenCode Browse 290k, Playwright MCP 511k, agent-browser 541k, Chrome DevTools MCP 565k." width="760" />
 
 <sub>[How this was measured, with every run's data](benchmark/README.md)</sub>
@@ -132,8 +134,9 @@ The full comparison, with the film and every bug's numbers: [ZYNLEX vs Playwrigh
 | Mocks you can also see and edit in the UI | ✅ | ❌ |
 | Turns a recording into a Playwright test | ✅ | ✅ (codegen) |
 | Any website | ❌ `localhost` and staging you allow | ✅ |
-| Headless, CI, Firefox, WebKit | ❌ | ✅ |
-| macOS and Linux | ❌ Windows only, for now | ✅ |
+| Headless and CI | ✅ `npx zynlex mcp` (Chromium) | ✅ |
+| Firefox, WebKit | ❌ | ✅ |
+| macOS and Linux | ✅ headless (`npx zynlex mcp`); the app is Windows only | ✅ |
 
 ## Set up
 
@@ -177,6 +180,16 @@ The full comparison, with the film and every bug's numbers: [ZYNLEX vs Playwrigh
 ### What it can reach
 
 `localhost`, plus any staging environment you tick **agent** on in **Settings → Environments**. Never production, even if you tick it. Page text, console messages and response bodies are passed to the agent as data, not instructions. The status bar shows when an agent is connected. Every detail is in [docs/agent-interface.md](docs/agent-interface.md).
+
+### On macOS, Linux or in CI: `npx zynlex mcp`
+
+The same tools, with the same replies, on a headless Chromium of their own: the npm package [`zynlex`](https://www.npmjs.com/package/zynlex). You need Node 22+ and Chrome, Edge or Chromium.
+
+```bash
+claude mcp add zynlex -- npx -y zynlex mcp
+```
+
+On three benchmark bugs it used the same tokens as the app (126k, 154k, 130k against 129k, 152k, 130k). What it doesn't have is the app's window: no pointing, recording or taking over (`--headed` lets you watch). `--allow <origin>` lets it reach a staging site. Details: [docs/headless.md](docs/headless.md).
 
 ## It's a developer's browser first
 
@@ -241,7 +254,7 @@ So ZYNLEX gave the agent a way in, to the browser I'm already using, with me abl
 
 ## Limitations
 
-- **Windows only.** Tabs, network capture, mocking and viewports are built on WebView2's Windows APIs. macOS and Linux are on the [roadmap](ROADMAP.md), and they're a real port, not a recompile.
+- **The app is Windows only.** Tabs, network capture, mocking and viewports are built on WebView2's Windows APIs. On macOS and Linux, agents get the same tools headless (`npx zynlex mcp`), without the app's window.
 - **Agents reach `localhost` and staging you allow, nothing else.** For other sites, use Playwright.
 - **Not signed yet.** Windows shows "Unknown publisher" when installing, and some antivirus software holds back new, unsigned builds. Every release is built in public by GitHub Actions and lists its checksums; signing comes once the project qualifies for free open-source signing ([policy](CODE_SIGNING_POLICY.md)).
 - The benchmark is one machine and one model family, on small apps written for it. The data is there so you can check it.
@@ -250,7 +263,7 @@ So ZYNLEX gave the agent a way in, to the browser I'm already using, with me abl
 ## FAQ
 
 **Should I uninstall Playwright?**
-No. Keep it for CI, headless runs and other browsers. ZYNLEX is for the loop where you and an agent build and fix your app together; the tests it writes run on Playwright.
+No. Keep it for your test suite in CI and for Firefox and WebKit. ZYNLEX is for the loop where you and an agent build and fix your app together; the tests it writes run on Playwright.
 
 **Which agents work with it?**
 Any MCP client. **Settings → AI agents** has setup for Claude Code, Codex, Cursor, Antigravity and OpenCode. The benchmark uses Claude Code.

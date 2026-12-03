@@ -28,7 +28,7 @@
   "@type": "FAQPage",
   "mainEntity": [
     { "@type": "Question", "name": "Is ZYNLEX an alternative to Playwright MCP?",
-      "acceptedAnswer": { "@type": "Answer", "text": "For testing your own localhost app with a coding agent on Windows, yes. Both fixed all 24 bug runs in our benchmark; ZYNLEX used 176k input tokens per bug against Playwright MCP's 511k. For CI, headless runs, macOS or Linux, or Firefox and WebKit, keep Playwright MCP." } },
+      "acceptedAnswer": { "@type": "Answer", "text": "For testing your own localhost app with a coding agent on Windows, yes. Both fixed all 24 bug runs in our benchmark; ZYNLEX used 176k input tokens per bug against Playwright MCP's 511k. On macOS, Linux or in CI, ZYNLEX runs the same tools headless (npx zynlex mcp). For any website beyond localhost and origins you allow, or for Firefox and WebKit, use Playwright MCP." } },
     { "@type": "Question", "name": "Which browser MCP uses the fewest tokens with Claude Code?",
       "acceptedAnswer": { "@type": "Answer", "text": "In our fresh benchmark (8 new bugs, 3 runs each, Claude Code with Sonnet, every tool the same day) the medians were: ZYNLEX 176k, OpenCode Browse 290k, Playwright MCP 511k, agent-browser 541k, Chrome DevTools MCP 565k. The harness and every result row are public." } },
     { "@type": "Question", "name": "Why does Playwright MCP use more tokens?",
@@ -216,13 +216,13 @@ return { status, url, comments };</pre>
             <li>You want to see what the agent does, point at bugs and take over</li>
             <li>Token cost matters: about a third of Playwright MCP’s here</li>
             <li>You also want a dev browser: network log, mocks without a proxy, device sizes, an API client</li>
+            <li>On macOS, Linux or in CI: the same tools headless, <code>npx zynlex mcp</code></li>
           </ul>
         </div>
         <div>
           <b>Playwright MCP</b>
           <ul>
-            <li>You’re on macOS or Linux</li>
-            <li>The agent runs in CI or headless, with no one watching</li>
+            <li>The agent has to reach any website, not just localhost and origins you allow</li>
             <li>You need Firefox or WebKit, not just Chromium</li>
             <li>You want Microsoft’s project and the wider Playwright ecosystem</li>
           </ul>
@@ -230,8 +230,8 @@ return { status, url, comments };</pre>
       </div>
       <div class="scroll"><table>
         <tr><th></th><th>ZYNLEX</th><th>Playwright MCP</th></tr>
-        <tr><td>Where it runs</td><td>Windows 10 / 11</td><td>Windows, macOS, Linux</td></tr>
-        <tr><td>Browser</td><td>The ZYNLEX window you have open (WebView2, Chromium)</td><td>A browser it launches (Chromium, Firefox or WebKit, headed or headless), or your Chrome through an extension</td></tr>
+        <tr><td>Where it runs</td><td>The app: Windows 10 / 11. Headless (<code>npx zynlex mcp</code>): Windows, macOS, Linux, CI</td><td>Windows, macOS, Linux</td></tr>
+        <tr><td>Browser</td><td>The ZYNLEX window you have open (WebView2, Chromium), or headless Chromium (<code>npx zynlex mcp</code>)</td><td>A browser it launches (Chromium, Firefox or WebKit, headed or headless), or your Chrome through an extension</td></tr>
         <tr><td>Agents reach</td><td>localhost and staging you allow</td><td>Any site</td></tr>
         <tr><td>Point at an element for the agent</td><td>Yes, <code>Ctrl+Shift+E</code> in the page you’re using</td><td>Partly: annotate in its own dashboard</td></tr>
         <tr><td>Set up in Claude Code</td><td><code>claude mcp add zynlex zynlex-mcp</code></td><td><code>claude mcp add playwright npx @playwright/mcp@latest</code></td></tr>
