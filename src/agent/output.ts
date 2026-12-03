@@ -3,7 +3,7 @@
  * (the rest goes to a file), the screenshot area of an element, and the paths
  * an upload takes. See docs/agent-interface.md.
  */
-import type { ClipRect } from "@/services/browser";
+import type { ClipRect } from "@/agent/types";
 
 /** Snapshot lines returned inline; past this the whole snapshot goes to a file. */
 export const MAX_LINES = 300;
@@ -67,3 +67,6 @@ export function uploadPaths(arg: unknown): string[] {
   }
   return files;
 }
+
+/** WebSocket frames kept per socket. */
+export const MAX_FRAMES = 50;

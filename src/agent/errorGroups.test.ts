@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { NetworkLogEntry } from "@/stores/network";
+import type { NetworkLogEntry } from "@/agent/types";
 import {
   clock,
   forgetReported,
@@ -12,7 +12,7 @@ import {
   report,
   statusOf,
   tabProblems,
-} from "./errorGroups";
+} from "@/agent/errorGroups";
 
 const T = "tab-1";
 const ORIGIN = "http://localhost:5173";

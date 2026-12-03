@@ -1,0 +1,49 @@
+{
+  "name": "zynlex",
+  "version": "0.20.3",
+  "description": "ZYNLEX's browser tools for AI coding agents, headless on any OS: one MCP server, a whole check in one script call.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/webtools-dotcom/Zynlex",
+    "directory": "headless"
+  },
+  "homepage": "https://github.com/webtools-dotcom/Zynlex",
+  "type": "module",
+  "bin": {
+    "zynlex": "dist/zynlex.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check-types": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "0.27.7",
+    "vitest": "^4.1.10"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "browser",
+    "headless",
+    "playwright",
+    "claude-code",
+    "ai-agent",
+    "testing",
+    "chromium",
+    "cdp"
+  ]
+}

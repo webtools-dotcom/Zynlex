@@ -1,4 +1,21 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "project": ["src/**/*.{ts,tsx}"]
+  "workspaces": {
+    ".": {
+      "project": [
+        "src/**/*.{ts,tsx}"
+      ]
+    },
+    "headless": {
+      "entry": [
+        "src/cli.ts",
+        "src/sandbox-worker.mjs",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "src/**/*.{ts,mjs}",
+        "test/**/*.ts"
+      ]
+    }
+  }
 }

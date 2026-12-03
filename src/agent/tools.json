@@ -1,0 +1,381 @@
+[
+  {
+    "description": "The tabs you can use (id, URL, title, errors) and dev servers with no tab. `close`: a tab you opened.",
+    "inputSchema": {
+      "properties": {
+        "close": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "tabs"
+  },
+  {
+    "description": "Wait for the page to settle, then list new JS errors and failed requests. Call after each code change.",
+    "inputSchema": {
+      "properties": {
+        "reload": {
+          "description": "Reload first; the reply has the new page.",
+          "type": "boolean"
+        },
+        "tab": {
+          "type": "string"
+        },
+        "vitals": {
+          "description": "Add LCP, CLS, INP, long tasks.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "check"
+  },
+  {
+    "description": "Open (or switch to) a localhost or granted-environment URL; returns the page and errors.",
+    "inputSchema": {
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "name": "open"
+  },
+  {
+    "description": "Interactive elements with refs (e12) for `act`, under their headings and landmarks.",
+    "inputSchema": {
+      "properties": {
+        "full": {
+          "description": "All text too.",
+          "type": "boolean"
+        },
+        "tab": {
+          "type": "string"
+        },
+        "within": {
+          "description": "A ref (e12): show that part alone.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "snapshot"
+  },
+  {
+    "description": "Real input on a ref: click, hover, drag (onto `to`), type, select, press, upload. back/forward and accept/dismiss (an open dialog) take no ref. `steps`: several actions in order in one call, stopping at the first that fails. Returns what changed, tabs it opened, new errors.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "enum": [
+            "click",
+            "hover",
+            "drag",
+            "type",
+            "select",
+            "press",
+            "upload",
+            "back",
+            "forward",
+            "accept",
+            "dismiss"
+          ],
+          "type": "string"
+        },
+        "files": {
+          "description": "Absolute paths.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ref": {
+          "description": "e12, from snapshot.",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "click",
+                  "hover",
+                  "drag",
+                  "type",
+                  "select",
+                  "press",
+                  "upload",
+                  "back",
+                  "forward",
+                  "accept",
+                  "dismiss"
+                ],
+                "type": "string"
+              },
+              "files": {
+                "description": "Absolute paths.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ref": {
+                "description": "e12, from snapshot.",
+                "type": "string"
+              },
+              "text": {
+                "description": "type: the new value. select: option value or label. press: a key (Enter, Escape, a letter…) or a shortcut (Control+a). accept: prompt() reply.",
+                "type": "string"
+              },
+              "to": {
+                "description": "e12, from snapshot.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          "maxItems": 10,
+          "type": "array"
+        },
+        "tab": {
+          "type": "string"
+        },
+        "text": {
+          "description": "type: the new value. select: option value or label. press: a key (Enter, Escape, a letter…) or a shortcut (Control+a). accept: prompt() reply.",
+          "type": "string"
+        },
+        "to": {
+          "description": "e12, from snapshot.",
+          "type": "string"
+        },
+        "why": {
+          "description": "Shown to the developer watching.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "act"
+  },
+  {
+    "description": "All console errors and failed requests in a tab. `level` adds warning, info or log.",
+    "inputSchema": {
+      "properties": {
+        "level": {
+          "enum": [
+            "error",
+            "warning",
+            "info",
+            "log"
+          ],
+          "type": "string"
+        },
+        "tab": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "errors"
+  },
+  {
+    "description": "A tab's requests (id, method, status, URL) and WebSockets; assets hidden unless `all`. `id`: one request's headers and body, or a socket's frames.",
+    "inputSchema": {
+      "properties": {
+        "all": {
+          "type": "boolean"
+        },
+        "failed": {
+          "description": "Only 4xx/5xx and no response.",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "match": {
+          "description": "URL contains.",
+          "type": "string"
+        },
+        "tab": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "network"
+  },
+  {
+    "description": "PNG of the visible area, one element (`ref`) or the whole page (`full`); returns its path. For layout; `check` is cheaper for errors.",
+    "inputSchema": {
+      "properties": {
+        "full": {
+          "type": "boolean"
+        },
+        "ref": {
+          "description": "e12, from snapshot.",
+          "type": "string"
+        },
+        "tab": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "screenshot"
+  },
+  {
+    "description": "Emulate a device (\"iPhone 16\", \"Pixel 9\", \"iPad\") or width+height, with touch and mobile UA; device \"reset\" goes back. Returns the page at that size.",
+    "inputSchema": {
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "height": {
+          "type": "number"
+        },
+        "tab": {
+          "type": "string"
+        },
+        "width": {
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "name": "viewport"
+  },
+  {
+    "description": "Run JS in the page; returns the value as JSON. An expression, or a body with `return`; `await` works. For what the other tools don't cover.",
+    "inputSchema": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "tab": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "name": "eval"
+  },
+  {
+    "description": "Wait until `text` appears, `gone` disappears and/or the URL contains `url` (all given), then return what changed. For slow flows.",
+    "inputSchema": {
+      "properties": {
+        "gone": {
+          "type": "string"
+        },
+        "tab": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "timeout": {
+          "description": "Seconds; 10, max 30.",
+          "type": "number"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "wait_for"
+  },
+  {
+    "description": "Fake responses or request headers for the tab's workspace, shown in the developer's panels. add: url + status/body/method/contentType/delay (defaults 200, JSON, any method), or header + value. list, remove (id), clear.",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "enum": [
+            "add",
+            "list",
+            "remove",
+            "clear"
+          ],
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "contentType": {
+          "type": "string"
+        },
+        "delay": {
+          "description": "ms.",
+          "type": "number"
+        },
+        "header": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "status": {
+          "type": "number"
+        },
+        "tab": {
+          "type": "string"
+        },
+        "url": {
+          "description": "Prefix (localhost:5173/api/orders) or a * pattern.",
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "mock"
+  },
+  {
+    "description": "The cheapest way to reproduce a bug or confirm a fix: a Playwright-style async script on a tab, in one call, e.g. `await page.reload(); await page.click('#more'); return await page.locator('#team li').allTextContents();`. Returns what you `return`, console.log lines, dialogs it dismissed and new errors. `goto` to the page already open reloads it past the cache, so changed code runs; leave `goto` out to keep the page as it is (a half-filled form, in-memory state). `page`: goto, reload, url, title, click/fill/type/press/hover/check/selectOption(selector), locator/getByRole/getByText/getByLabel/getByPlaceholder/getByTestId (same actions plus textContent, innerText, inputValue, getAttribute, isVisible, isChecked, count, allTextContents, nth, first, filter, waitFor), evaluate(fn, arg), $eval, $$eval, waitForSelector, waitForTimeout, waitForURL, waitForResponse, setViewportSize (a phone: mobile, touch), keyboard.press/type, on('dialog', d => d.accept()) (unhandled: dismissed). Selectors: CSS, text=, :has-text(), xpath=, >>. zynlex.<tool>(args) calls another tool, returning its text.",
+    "inputSchema": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "tab": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "name": "script"
+  },
+  {
+    "description": "Steps the developer recorded in ZYNLEX (clicks, typing, keys) as act-style lines with refs, each with the errors and requests it caused. To reproduce a bug they showed you.",
+    "inputSchema": {
+      "properties": {
+        "playwright": {
+          "description": "As a Playwright test file instead, to keep as a regression test after the fix.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "recording"
+  }
+]

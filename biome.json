@@ -6,7 +6,13 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**/*.ts", "src/**/*.tsx"]
+    "includes": [
+      "src/**/*.ts",
+      "src/**/*.tsx",
+      "headless/src/**/*.ts",
+      "headless/test/**/*.ts",
+      "!headless/dist"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -41,5 +47,41 @@
       "quoteStyle": "double",
       "semicolons": "always"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "src/agent/**/*.ts",
+        "!src/agent/**/*.test.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@/stores/*",
+                      "@/services/*",
+                      "@/hooks/*",
+                      "@/components/*",
+                      "@/lib/*",
+                      "!@/lib/url",
+                      "@tauri-apps/*",
+                      "react",
+                      "react-dom",
+                      "zustand"
+                    ],
+                    "message": "The agent engine runs in the app and headless (Node). It reaches the app only through Host (src/agent/host.ts)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

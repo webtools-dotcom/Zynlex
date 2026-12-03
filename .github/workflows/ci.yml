@@ -63,3 +63,29 @@ jobs:
 
       - name: Test
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  headless:
+    # The npm package `zynlex` (headless/): the agent engine on headless
+    # Chromium, so it runs on every OS. Its tests drive real Chrome.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Type-check
+        run: pnpm --filter zynlex check-types
+
+      - name: Test (builds dist/, then runs against headless Chrome)
+        run: pnpm --filter zynlex test

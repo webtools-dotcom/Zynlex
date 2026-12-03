@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipRect, cutForInline, uploadPaths } from "./agentOutput";
+import { clipRect, cutForInline, uploadPaths } from "@/agent/output";
 
 describe("cutForInline", () => {
   it("leaves text that fits alone", () => {

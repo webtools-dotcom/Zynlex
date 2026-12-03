@@ -9,14 +9,9 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WebSocketEvent } from "@/services/browser";
-import {
-  applySocketEvent,
-  MAX_FRAMES,
-  type NetworkLogEntry,
-  type SocketLog,
-  useNetworkStore,
-  withBody,
-} from "@/stores/network";
+import { applySocketEvent } from "@/agent/logs";
+import { MAX_FRAMES } from "@/agent/output";
+import { type NetworkLogEntry, type SocketLog, useNetworkStore, withBody } from "@/stores/network";
 
 describe("WebSocket log", () => {
   const ev = (

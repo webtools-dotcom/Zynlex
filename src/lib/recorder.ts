@@ -20,10 +20,10 @@ import {
   shortUrl,
   type Target,
   toStep,
-} from "@/lib/agentRecord";
+} from "@/agent/record";
 import { agentCanUse } from "@/lib/agentScope";
-import type { AXNode } from "@/lib/agentSnapshot";
-import { toPlaywrightTest } from "@/lib/playwrightExport";
+import type { AXNode } from "@/agent/snapshot";
+import { toPlaywrightTest } from "@/agent/playwrightExport";
 import { setNetworkCapture, tabCdp } from "@/services/browser";
 import { isFailedRequest, useConsoleStore } from "@/stores/console";
 import { useHeadersStore } from "@/stores/headers";

@@ -103,13 +103,8 @@ export async function captureScreenshot(
   return invoke<string>("browser_capture_screenshot", { tabId, kind, clip: clip ?? null });
 }
 
-/** A screenshot area in page (document) CSS pixels. */
-export interface ClipRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import type { ClipRect } from "@/agent/types";
+export type { ClipRect };
 
 /** Works when the app's document isn't focused, unlike navigator.clipboard. */
 export async function copyText(text: string): Promise<void> {
@@ -175,7 +170,12 @@ export async function showTabWebview(tabId: string, bounds: BrowserBounds): Prom
 
 // ─── Find (per-tab) ──────────────────────────────────────────────────
 
-export async function webviewFind(tabId: string, query: string, matchCase: boolean, wholeWord: boolean): Promise<FindResult> {
+export async function webviewFind(
+  tabId: string,
+  query: string,
+  matchCase: boolean,
+  wholeWord: boolean,
+): Promise<FindResult> {
   return await invoke<FindResult>("browser_find", { tabId, query, matchCase, wholeWord });
 }
 
@@ -222,17 +222,8 @@ export async function scanPorts(ports: number[]): Promise<ScannedPort[]> {
   return await invoke<ScannedPort[]>("scan_ports", { ports });
 }
 
-/** A process listening on a port (see `port_owners` in ports.rs). */
-export interface PortOwner {
-  port: number;
-  pid: number;
-  /** "node.exe"; empty when the process couldn't be opened. */
-  name: string;
-  exe: string | null;
-  /** Its working directory: usually the project folder. */
-  cwd: string | null;
-  startedMs: number | null;
-}
+import type { PortOwner } from "@/agent/types";
+export type { PortOwner };
 
 /** Who listens on each port; ports with no listener are left out. */
 export function portOwners(ports: number[]): Promise<PortOwner[]> {
@@ -532,16 +523,8 @@ export function onNetworkEntry(
 }
 
 /** One WebSocket event from a tab (see `ws_event` in net.rs). */
-export interface WebSocketEvent {
-  tabId: string;
-  /** CDP's requestId for the socket. */
-  socket: string;
-  kind: "created" | "open" | "sent" | "received" | "error" | "closed";
-  url?: string;
-  status?: number;
-  /** Frame payload (cut at 1000 chars; binary described), or the error message. */
-  data?: string;
-}
+import type { WebSocketEvent } from "@/agent/types";
+export type { WebSocketEvent };
 
 export function onWebSocket(callback: (e: WebSocketEvent) => void): Promise<UnlistenFn> {
   return listen<WebSocketEvent>("browser://websocket", (e) => callback(e.payload));

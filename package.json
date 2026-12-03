@@ -1,5 +1,5 @@
 {
-  "name": "zynlex",
+  "name": "zynlex-app",
   "private": true,
   "version": "0.20.3",
   "packageManager": "pnpm@11.18.0",
@@ -18,7 +18,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "check-types": "tsc --noEmit",
-    "lint": "biome lint ./src",
+    "lint": "biome lint ./src ./headless/src ./headless/test",
     "lint:fix": "biome lint --write ./src",
     "format": "biome format --write ./src",
     "format:check": "biome format ./src",

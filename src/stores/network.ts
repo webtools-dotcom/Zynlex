@@ -6,55 +6,10 @@ import {
   type WebSocketEvent,
 } from "@/services/browser";
 
-export interface NetworkLogEntry {
-  id: string;
-  tabId: string;
-  method: string;
-  url: string;
-  statusCode: number;
-  reasonPhrase: string;
-  resourceType: string;
-  durationMs: number;
-  contentLength: number;
-  /** The request's Referer header. WebView2 exposes no true initiator. */
-  referrer: string;
-  /** A list, not a map — repeated headers (notably `Set-Cookie`) are the point. */
-  headers: [string, string][];
-  /** Empty in the store: the text stays in Rust until `withBody` fetches it. */
-  body: string;
-  /** What `withBody` fetches by. Absent or 0 = the response had no body. */
-  bodyId?: number;
-  /** Body hit the 64 KB capture cap and this is the leading slice. */
-  bodyTruncated: boolean;
-  /** Set by `withBody` when Rust no longer has the body (it keeps the newest 50 per tab). */
-  bodyEvicted: boolean;
-  /** Served by a mock rule, never reached the network. */
-  mocked?: boolean;
-}
+import { applySocketEvent } from "@/agent/logs";
+import type { NetworkLogEntry, SocketLog } from "@/agent/types";
 
-/** One WebSocket frame, newest last. */
-interface SocketFrame {
-  dir: "sent" | "received";
-  at: number;
-  data: string;
-}
-
-/** A tab's WebSocket and its latest frames (CDP Network.webSocket*, see net.rs). */
-export interface SocketLog {
-  /** "ws-3": what the agent passes as `network id`. */
-  id: string;
-  /** CDP's requestId. */
-  socket: string;
-  url: string;
-  state: "connecting" | "open" | "closed" | "error";
-  /** The last frame error, if any. */
-  error: string;
-  openedAt: number;
-  sent: number;
-  received: number;
-  /** The last MAX_FRAMES frames. */
-  frames: SocketFrame[];
-}
+export type { NetworkLogEntry, SocketLog };
 
 interface NetworkStore {
   entriesByTab: Record<string, NetworkLogEntry[]>;
@@ -91,56 +46,6 @@ interface NetworkWrite {
 }
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
-/** Sockets kept per tab (oldest dropped) and frames kept per socket. */
-const MAX_SOCKETS = 20;
-export const MAX_FRAMES = 50;
-let socketSeq = 0;
-
-/** A socket's log after one event; a frame for a socket never seen starts one. */
-export function applySocketEvent(list: SocketLog[], e: WebSocketEvent, now: number): SocketLog[] {
-  const i = list.findIndex((x) => x.socket === e.socket);
-  const cur: SocketLog =
-    i >= 0
-      ? list[i]
-      : {
-          id: `ws-${++socketSeq}`,
-          socket: e.socket,
-          url: e.url ?? "",
-          state: "connecting",
-          error: "",
-          openedAt: now,
-          sent: 0,
-          received: 0,
-          frames: [],
-        };
-  let next = cur;
-  if (e.kind === "open") {
-    // Only 101 Switching Protocols opens a socket; anything else is a refused upgrade.
-    next =
-      e.status === 101
-        ? { ...cur, state: "open" }
-        : { ...cur, state: "error", error: `handshake answered ${e.status || "nothing"}` };
-  } else if (e.kind === "closed") {
-    // A refused connection sends no error event, only this: it never opened.
-    next =
-      cur.state === "error"
-        ? cur
-        : cur.state === "connecting"
-          ? { ...cur, state: "error", error: "closed before it opened" }
-          : { ...cur, state: "closed" };
-  } else if (e.kind === "error") next = { ...cur, state: "error", error: e.data ?? "" };
-  else if (e.kind === "sent" || e.kind === "received") {
-    next = {
-      ...cur,
-      // Frames prove it's open even when the handshake event was missed.
-      state: cur.state === "connecting" ? "open" : cur.state,
-      [e.kind]: cur[e.kind] + 1,
-      frames: [...cur.frames, { dir: e.kind, at: now, data: e.data ?? "" }].slice(-MAX_FRAMES),
-    };
-  } else if (e.kind === "created" && e.url) next = { ...cur, url: e.url };
-  return i >= 0 ? list.map((x, j) => (j === i ? next : x)) : [...list, next].slice(-MAX_SOCKETS);
-}
-
 /**
  * The entry with its response body filled in, for the places that read one: the
  * detail pane, copy as cURL/fetch, "Mock this", and the agent's `network id`.

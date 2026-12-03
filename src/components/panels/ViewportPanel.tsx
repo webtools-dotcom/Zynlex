@@ -7,7 +7,7 @@ import { useUIStore } from "@/stores/ui";
 import { useWorkspacesStore } from "@/stores/workspaces";
 import { useTabsStore } from "@/stores/tabs";
 import { getLiveWorkspaceActiveTab } from "@/lib/workspaceTabs";
-import { DEVICE_PRESETS, type DevicePreset } from "@/components/panels/ViewportPresets";
+import { DEVICE_PRESETS, type DevicePreset } from "@/agent/devices";
 import {
   createViewport,
   destroyViewport,

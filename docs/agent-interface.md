@@ -232,7 +232,7 @@ the live page, a recording is a finished artefact from earlier, and one empty
 schema costs fewer tokens than explaining a mode switch.
 
 - **Capture without page IPC.** [recorder.ts](../src/lib/recorder.ts) puts a
-  listener in the page ([RECORDER_SCRIPT](../src/lib/agentRecord.ts), by
+  listener in the page ([RECORDER_SCRIPT](../src/agent/record.ts), by
   `Runtime.evaluate` and `Page.addScriptToEvaluateOnNewDocument`; top document
   only). It buffers trusted `click`/`input`/`change`/`keydown` events and calls
   nothing; the app drains the buffer with its own `Runtime.evaluate` every
@@ -270,7 +270,7 @@ schema costs fewer tokens than explaining a mode switch.
 #### As a Playwright test
 
 `recording` with `playwright: true` returns the same recording as a
-`@playwright/test` file ([playwrightExport.ts](../src/lib/playwrightExport.ts)),
+`@playwright/test` file ([playwrightExport.ts](../src/agent/playwrightExport.ts)),
 so the bug the developer showed the agent becomes a regression test once it's
 fixed. ZYNLEX only writes the code; the agent saves it with the project's tests
 and runs it with `npx playwright test`.
@@ -315,7 +315,7 @@ Each `page.*` call becomes one call to a `page` tool that agents aren't shown
 - `goto`, `reload`, `settle`, `dialog` (answer), `state` (url, title, open
   dialog), `cookies`, `responses`/`body` (the network log), `writes`, `size`/`unsize` and `problems` (new errors, and the developer's flags as a field).
 
-Selectors are resolved in the page by `src/lib/agentQuery.ts`: CSS,
+Selectors are resolved in the page by `src/agent/query.ts`: CSS,
 `text=`, `:has-text()`, `role=…[name=…]`, `label=`, `nth=`, `has-text=` and
 XPath and `>>`, with Playwright's matching (substring, case-insensitive; quoted is
 exact) and its strict mode for actions and reads. A dialog an action opens
@@ -381,7 +381,7 @@ below).
 
 ### Error grouping
 
-Roadmap M6 and M3, in [errorGroups.ts](../src/lib/errorGroups.ts). The
+Roadmap M6 and M3, in [errorGroups.ts](../src/agent/errorGroups.ts). The
 console store keeps only the current page's entries, because a page load
 clears them for the badge. The console store's `add` also feeds a grouped log
 for each tab. Page loads don't clear it; only closing the tab does. It holds
@@ -435,7 +435,7 @@ whole page, so a change past line 300 still shows.
 ### Snapshot and refs
 
 Built from CDP `Accessibility.getFullAXTree`
-([agentSnapshot.ts](../src/lib/agentSnapshot.ts)), not an injected DOM walker:
+([snapshot.ts](../src/agent/snapshot.ts)), not an injected DOM walker:
 the AX tree already resolves roles, names and states. Default output keeps
 interactive nodes, plus headings, landmarks that contain something actionable,
 and `alert`/`status` text (validation and toast messages):
@@ -574,7 +574,7 @@ agent was last shown by it:
 - the snapshot its diffs and `Unchanged` are taken against;
 - its `check` cursor ("Since last check");
 - the errors and failed requests it was already shown (`reported`, per
-  client, in [errorGroups.ts](../src/lib/errorGroups.ts)).
+  client, in [errorGroups.ts](../src/agent/errorGroups.ts)).
 
 So one agent's look never hides a page change or an error from another.
 Before this, two agents shared one view. When agent A acted, agent B's next
@@ -599,7 +599,7 @@ has `Iframe` nodes (and only then, so a page without iframes costs no extra
 calls), `axTree` in [agent.ts](../src/lib/agent.ts) reads `Page.getFrameTree`,
 finds each iframe's frame with `DOM.describeNode`, and fetches that frame's
 tree with `getFullAXTree({ frameId })` when its `securityOrigin` equals the top
-page's. `mergeFrames` ([agentSnapshot.ts](../src/lib/agentSnapshot.ts)) hangs
+page's. `mergeFrames` ([snapshot.ts](../src/agent/snapshot.ts)) hangs
 each frame's root under its iframe node (frame node ids are prefixed, since
 they restart per frame), so frames nest at any depth, up to 20 per snapshot:
 
@@ -629,7 +629,7 @@ window and opened as a tab, as it always was for people
 (`browser://open-new-tab` → `openTab` in
 [useWebviewBridge.ts](../src/hooks/useWebviewBridge.ts)); the event now
 carries the opener's tab id, and the bridge notes each popup in
-[agentTabs.ts](../src/lib/agentTabs.ts). `act` (and dialog `accept`/`dismiss`)
+[popups.ts](../src/agent/popups.ts). `act` (and dialog `accept`/`dismiss`)
 takes a mark before the input and, after settling, reports the popups its tab
 opened since:
 
@@ -1100,7 +1100,7 @@ another client" checks, not benchmark runs.
    indicator + Stop (later Pause/take-over and the activity panel). Tools: `tabs`, `check` (no reload), `errors`, `network`,
    `screenshot`. Useful on its own and can't change anything.
 2. **Driving. Built.** `snapshot`, `act`, `open`, `check` with `reload`, settle
-   rule ([agentSnapshot.ts](../src/lib/agentSnapshot.ts)).
+   rule ([snapshot.ts](../src/agent/snapshot.ts)).
 3. **MCP + skill + benchmark. Done.** MCP server, tuned and held-out
    benchmarks, dialog support (v3), and the agent skill (measured: no
    benefit over the MCP instructions; kept as optional).

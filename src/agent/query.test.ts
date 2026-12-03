@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findError, findExpression, parseSelector } from "./agentQuery";
+import { findError, findExpression, parseSelector } from "@/agent/query";
 
 describe("agentQuery", () => {
   it("puts the selector and index into the page expression as data, not code", () => {

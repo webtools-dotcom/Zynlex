@@ -1,6 +1,6 @@
 # Plan: the ZYNLEX engine, headless, on any OS and in CI
 
-**Status:** approved direction (path B, 2026-12-02). Phase 0 in progress.
+**Status:** approved direction (path B, 2026-12-02). Phases 0–3 done on branch `feat/agent-engine`; Phase 4 in progress.
 **Owner:** webtools-dotcom. This file is the single source of truth for the work;
 each phase ends by updating its checklist here.
 
@@ -89,8 +89,8 @@ Measured from `src/lib/agent.ts` today:
 - `src/lib/desktopHost.ts`: DesktopHost (the app keeps working through it).
 - `headless/`: the Node package `zynlex` (bin `zynlex`), bundled with esbuild from
   `headless/src` + `src/agent`. Becomes a pnpm workspace package.
-- `src-tauri/src/bin/zynlex-script.js` and `tools.json` move to `src/agent/` and are
-  `include_str!`'d by Rust from there.
+- `src/agent/script-runtime.js` and `src/agent/tools.json` are shared: Rust
+  `include_str!`s them.
 
 ## Phases
 
@@ -100,59 +100,73 @@ Each phase is its own PR, green CI, no desktop behaviour change unless stated.
 
 Answer the risky questions before touching the repo:
 
-- [ ] Launch headless Chrome from Node 24 with no dependencies (find the binary,
+- [x] Launch headless Chrome from Node 24 with no dependencies (find the binary,
       `--remote-debugging-pipe` or port), drive it with the global `WebSocket`.
-- [ ] Run `zynlex-script.js` unchanged in `quickjs-emscripten`, with a synchronous
+- [x] Run `zynlex-script.js` unchanged in `quickjs-emscripten`, with a synchronous
       `__host` (asyncify or a worker + `Atomics.wait`), 64 MB and 90 s limits.
-- [ ] Hand-port the minimum page ops (goto, fill, click, waitForResponse, locator
+- [x] Hand-port the minimum page ops (goto, fill, click, waitForResponse, locator
       reads) over CDP and fix the benchmark's `comments` bug with Claude Code through
       a minimal MCP server: same 2 calls, similar tokens to desktop.
-- [ ] Mocks through `Fetch` work for a fetch()/XHR request.
-- [ ] Same on a Linux runner (GitHub Actions ubuntu-latest).
+- [x] Mocks through `Fetch` work for a fetch()/XHR request.
+- [x] Same on a Linux runner (GitHub Actions ubuntu-latest). Windows too; macOS waiting for a runner.
 
 **Exit:** a written go/no-go in the spike's `RESULTS.md`. If tokens or reliability
 don't hold, we stop here and rethink before any refactor.
 
+**Result (2026-12-02): GO.** `D:\PROJECT-TESTINGS\headless-spike\RESULTS.md`: the script
+sandbox gives byte-identical replies to the Rust one; the `comments` benchmark task, 3/3
+fixed headless, 2 browser calls, 111–113k tokens (desktop: 128–169k); mocks work
+through `Fetch`; passes on ubuntu and windows runners.
+
 ### Phase 1: engine extraction (desktop only), ~1 week
 
-- [ ] `Host` interface; `DesktopHost` wrapping today's stores and commands.
-- [ ] Move host-agnostic modules into `src/agent/` (snapshot, query, output,
+- [x] `Host` interface; `DesktopHost` wrapping today's stores and commands.
+- [x] Move host-agnostic modules into `src/agent/` (snapshot, query, output,
       error groups, pause logic where generic, page ops, tool handlers), tool by tool,
       tests moving with them. `agent.test.ts` keeps passing at every commit.
-- [ ] Port the mock/header URL matcher from `net.rs` to TS (`src/agent/match.ts`),
+- [x] Port the mock/header URL matcher from `net.rs` to TS (`src/agent/match.ts`),
       with the Rust tests copied as TS tests. Rust keeps its own for interception.
-- [ ] Shared `tools.json` + `zynlex-script.js` in `src/agent/`; Rust reads them.
-- [ ] Biome rule that keeps `src/agent/` free of app imports.
+- [x] Shared `tools.json` + `zynlex-script.js` in `src/agent/`; Rust reads them.
+- [x] Biome rule that keeps `src/agent/` free of app imports.
+
+**Result (2026-12-02):** done. Live check, the desktop app built from the branch with Claude Code
+on comments/cancel/mobile: 3/3 fixed, 129k/152k/130k tokens (the 2026-11-17 range was
+128–169k / 248–375k / 214–413k).
 
 **Exit:** release as a normal desktop patch; full test suite and a live agent run
 in the app behave exactly as before.
 
 ### Phase 2: CdpHost, ~1–2 weeks
 
-- [ ] Browser launch/attach: system Chrome, Edge, Chromium; `--browser <path>`;
+- [x] Browser launch/attach: system Chrome, Edge, Chromium; `--browser <path>`;
       `--cdp <ws url>` to attach to a running one; clear error if none found.
-- [ ] Tabs from targets; popups become tabs; one browser context per MCP session.
-- [ ] Network log + bodies + pending requests + writes + WebSockets from `Network.*`.
-- [ ] Console and failed requests from `Runtime.*`/`Log.*`, into the same error groups.
-- [ ] Mocks and header rules via `Fetch`; dialogs; screenshots; downloads; viewport.
-- [ ] Settle rule on CDP data.
-- [ ] Integration tests: the engine against real headless Chrome and a local fixture
+- [x] Tabs from targets; popups become tabs; one browser context per MCP session.
+- [x] Network log + bodies + pending requests + writes + WebSockets from `Network.*`.
+- [x] Console and failed requests from `Runtime.*`/`Log.*`, into the same error groups.
+- [x] Mocks and header rules via `Fetch`; dialogs; screenshots; downloads; viewport.
+- [x] Settle rule on CDP data.
+- [x] Integration tests: the engine against real headless Chrome and a local fixture
       app (from `benchmark/fixture*`), run in CI.
 
 ### Phase 3: Node MCP server and script sandbox, ~1 week
 
-- [ ] `zynlex mcp`: stdio MCP (initialize, tools/list, tools/call, ping), same
+- [x] `zynlex mcp`: stdio MCP (initialize, tools/list, tools/call, ping), same
       instructions and tool list as desktop minus desktop-only tools.
-- [ ] Script sandbox on `quickjs-emscripten`: same limits, same failure report
+- [x] Script sandbox on `quickjs-emscripten`: same limits, same failure report
       ("Done before it failed / Sent before it failed").
-- [ ] Parity suite: the Rust `zynlex-mcp` script tests, rerun against the Node server.
-- [ ] Flags: `--headed` (watch it locally), `--allow <origin>`, `--browser`, `--cdp`,
+- [x] Parity suite: the Rust `zynlex-mcp` script tests, rerun against the Node server.
+
+**Result (2026-12-02):** `npx zynlex mcp` (full tool list) with Claude Code on
+comments/cancel/mobile: 3/3 fixed, 126k/154k/130k tokens, 2–3 browser calls, the same as
+the desktop app on the same tasks. 17 headless tests (engine on real Chrome, the built
+server over stdio, sandbox parity) plus the app's 314.
+- [x] Flags: `--headed` (watch it locally), `--allow <origin>`, `--browser`, `--cdp`,
       `--viewport`, `--out <dir>` for screenshots and spilled output.
 
 ### Phase 4: packaging and CI, ~1 week
 
 - [ ] npm package `zynlex` (name is free; publish needs the owner's npm account).
-- [ ] CI matrix: ubuntu, macOS, Windows run the integration tests on every PR.
+- [x] CI matrix: ubuntu, macOS, Windows run the integration tests on every PR.
 - [ ] Release workflow publishes to npm on tag, alongside the desktop installers.
 - [ ] GitHub Action example (`examples/agent-pr-check.yml`): Claude Code starts the
       app under test, uses `npx zynlex mcp`, comments what it found on the PR.

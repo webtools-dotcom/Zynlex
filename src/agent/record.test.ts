@@ -11,7 +11,7 @@ import {
   type Step,
   type Target,
   toStep,
-} from "./agentRecord";
+} from "@/agent/record";
 
 const btn = (name: string, ref: number | null = 41): Target => ({ role: "button", name, ref });
 const box = (name: string, ref: number | null = 52): Target => ({ role: "textbox", name, ref });

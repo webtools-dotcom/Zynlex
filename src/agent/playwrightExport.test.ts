@@ -1,9 +1,9 @@
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import type { HeaderRule } from "@/stores/headers";
-import type { MockRule } from "@/stores/mocks";
-import type { Recording, Step } from "./agentRecord";
-import { locatorFor, routeRegex, toPlaywrightTest } from "./playwrightExport";
+import type { HeaderRule } from "@/agent/types";
+import type { MockRule } from "@/agent/types";
+import type { Recording, Step } from "@/agent/record";
+import { locatorFor, routeRegex, toPlaywrightTest } from "@/agent/playwrightExport";
 
 const rec = (steps: Step[], happenings: Recording["happenings"] = []): Recording => ({
   tabId: "abcdef12-3456",

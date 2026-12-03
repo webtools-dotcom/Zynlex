@@ -6,9 +6,9 @@
  * usually shows the bug, so the agent writes the `expect` for the fixed
  * behaviour. Pure; the `recording` tool feeds it.
  */
-import { attribute, causedText, type Recording, type Target } from "@/lib/agentRecord";
-import type { HeaderRule } from "@/stores/headers";
-import type { MockRule } from "@/stores/mocks";
+import { attribute, causedText, type Recording, type Target } from "@/agent/record";
+import type { HeaderRule } from "@/agent/types";
+import type { MockRule } from "@/agent/types";
 
 /** ARIA roles worth a getByRole; anything else falls back to its text. */
 const ROLES = new Set([

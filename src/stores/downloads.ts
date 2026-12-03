@@ -1,16 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export interface DownloadItem {
-  id: string;
-  url: string;
-  filename: string;
-  path: string;
-  status: "active" | "done" | "failed";
-  startedAt: number;
-  /** The tab that started it (absent on items saved before this was kept). */
-  tabId?: string;
-}
+import type { DownloadItem } from "@/agent/types";
+export type { DownloadItem };
 
 interface DownloadsStore {
   items: DownloadItem[];
