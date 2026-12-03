@@ -86,6 +86,15 @@ TASKS = {
     "cancel": ("fixture4", "In My bookings, clicking \"Cancel booking\" does nothing; the booking stays listed."),
     "settings": ("fixture4", "I set my home city to Lisbon and ticked Compact in Settings and it says Saved, but after a reload both are back to the defaults."),
     "mobile": ("fixture4", "In a narrow (phone-size) window, tapping the Berlin or Lisbon filter above the events list doesn't filter the list; sometimes it jumps to another page instead."),
+    # blind headless set (fixture5, 2026-12-03): written blind by an agent told nothing about any browser tool
+    "booksearch": ("fixture5", "Searching the catalogue for \"C++ Primer\" says \"No books found\", even though the book is in the catalogue."),
+    "order": ("fixture5", "My loans says it's sorted by due date, soonest first, but my overdue book and the one due next week are stuck in the middle of the list."),
+    "returnconfirm": ("fixture5", "On My loans, if I click Return and then Cancel in the \"are you sure?\" box, the book gets returned anyway."),
+    "renew": ("fixture5", "I renewed Wolf Hall and its due date moved earlier instead of later."),
+    "pages": ("fixture5", "The catalogue says it has 26 books, but when I page through it with Next I only ever see 24 of them."),
+    "menu": ("fixture5", "On my phone, tapping the Menu button at the top does nothing, so I can't get to My loans."),
+    "stale": ("fixture5", "When I borrow a book, it doesn't show up in My loans (and the \"on loan\" count in the header doesn't change) until I reload the page."),
+    "limit": ("fixture5", "I already had 5 books out and borrowed another one. The page said \"Borrowed!\", but the book never appears in My loans, not even after a reload."),
 }
 
 PROMPT = """You're working on the web app in the current folder. It's already running at {url} \

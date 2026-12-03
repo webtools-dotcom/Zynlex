@@ -15,7 +15,7 @@ from collections import Counter
 HERE = os.path.dirname(os.path.abspath(__file__))
 TAG = "blind5"
 TOOLS = ["zheadless", "playwright", "devtools", "agentbrowser"]
-TASKS = []  # fixture5's task ids, filled in when the fixture is committed
+TASKS = ["booksearch", "order", "returnconfirm", "renew", "pages", "menu", "stale", "limit"]  # fixture5, in the order its author recommends
 REPEATS = 3
 RESULTS = os.path.join(HERE, f"results-{TAG}.jsonl")
 STATE = os.path.join(HERE, f"{TAG}-state.json")
