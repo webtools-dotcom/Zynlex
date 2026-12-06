@@ -55,7 +55,8 @@ jobs:
             (page.setViewportSize({ width: 375, height: 700 })). Use one `script`
             call per check. Don't change any code. Comment on the pull request with
             what you checked and anything broken, with the evidence (the failing
-            request, the error, or what the page showed).
+            request, the error, or what the page showed). Sections: Broken, Passed,
+            Not checked. No signature or footer.
           claude_args: |
             --mcp-config '{"mcpServers": {"zynlex": {"command": "npx", "args": ["-y", "zynlex", "mcp"]}}}'
             --allowedTools "mcp__zynlex"

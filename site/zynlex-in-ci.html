@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An AI agent that checks every pull request in a real browser (GitHub Actions)</title>
+<meta name="description" content="A GitHub Actions workflow where Claude Code starts your app, checks the screens a pull request changed in headless Chrome with ZYNLEX, and comments what is broken with the evidence. Runs on a Claude Pro or Max plan, no API key needed.">
+<link rel="canonical" href="https://webtools-dotcom.github.io/Zynlex/zynlex-in-ci.html">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#0b0b0a">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="ZYNLEX">
+<meta property="og:title" content="An AI agent that checks every pull request in a real browser">
+<meta property="og:description" content="Claude Code + npx zynlex mcp in GitHub Actions: it opens your app, checks the changed screens and comments what broke.">
+<meta property="og:url" content="https://webtools-dotcom.github.io/Zynlex/zynlex-in-ci.html">
+<meta property="og:image" content="https://webtools-dotcom.github.io/Zynlex/assets/receipt-poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.png" alt="" width="22" height="22">ZYNLEX</a>
+    <nav>
+      <a class="opt" href="./#agents">AI agents</a>
+      <a class="opt" href="./#features">Features</a>
+      <a href="benchmark.html">Benchmark</a>
+      <a class="opt" href="./#faq">FAQ</a>
+      <a href="https://github.com/webtools-dotcom/Zynlex">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div class="eyebrow">Guide · ZYNLEX in CI</div>
+    <h1>An agent that checks every pull request in a real browser</h1>
+    <p class="lede">Unit tests pass and the button still does nothing. This GitHub Actions workflow starts your app, lets Claude Code read the diff and check the changed screens in headless Chrome, a phone-size view included, and comments on the pull request with what is broken and the evidence.</p>
+    <div class="nums">
+      <div class="num"><b>1 file</b><span>copy it into .github/workflows</span></div>
+      <div class="num"><b>1 secret</b><span>a Claude Pro or Max token, no API key</span></div>
+      <div class="num"><b>~1 min</b><span>per check in our test, 8 turns</span></div>
+      <div class="num"><b>0</b><span>apps to install: npx zynlex mcp</span></div>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>What it found on a real pull request</h2>
+      <p>Our test repo: a small notes app, and a pull request that adds a Delete button. The page sends <code>DELETE /api/note/1</code>; the server only knows <code>/api/notes/1</code>. Unit tests wouldn’t catch it, and the note even disappears from the page. This is the comment the workflow posted, wrapped to fit:</p>
+<pre>## Broken
+- **Delete doesn't delete.** `public/app.js` sends `DELETE /api/note/&lt;id&gt;` (singular),
+  but `server.js` only routes `/api/notes/&lt;id&gt;`. The request returns **404 /api/note/1**.
+  The UI removes the `&lt;li&gt;` anyway, because it doesn't check the response. After a
+  reload, "Buy milk" was back. [...]
+
+## Passed
+- The page loads and lists the initial note ("Buy milk").
+- Adding a note ("Second note") through the form shows it in the list.
+- At 375x700 there is no horizontal overflow.
+
+## Not checked
+- Empty-input validation (it relies on the browser's `required` attribute). [...]</pre>
+      <p class="cap">Claude Code (claude-code-action v1) with <code>npx zynlex mcp</code> on GitHub’s ubuntu runner, December 2026. Two lines shortened, marked [...].</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Set it up</h2>
+      <ol>
+        <li>Copy the workflow below to <code>.github/workflows/agent-pr-check.yml</code>.</li>
+        <li>Change the marked lines: how your app starts, its URL, what to check.</li>
+        <li>Add one secret. With a Claude Pro or Max plan, run <code>claude setup-token</code> once and save what it prints: <code>gh secret set CLAUDE_CODE_OAUTH_TOKEN</code>. Runs count against your plan; there is no API bill. An <code>ANTHROPIC_API_KEY</code> works too.</li>
+        <li>Open a pull request.</li>
+      </ol>
+<pre># Claude Code checks a pull request&#x27;s UI in a real browser, and comments what it
+# found. Copy to .github/workflows/agent-pr-check.yml in your repo and adjust the
+# marked lines (how your app starts, its URL, what to check).
+#
+# The browser is ZYNLEX headless (npx zynlex mcp): the agent reproduces and
+# checks in one `script` call per check, so it spends far fewer tokens than
+# stepping through a page one click per call.
+#
+# Needs one secret, either:
+#   CLAUDE_CODE_OAUTH_TOKEN: a Claude Pro or Max plan, no API bill. Run
+#     `claude setup-token` once on your machine and save what it prints:
+#     gh secret set CLAUDE_CODE_OAUTH_TOKEN
+#   or ANTHROPIC_API_KEY: swap the line marked below.
+# GitHub&#x27;s ubuntu runners have Chrome.
+name: Agent PR check
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # ▶ How your app starts. It must be serving before the agent runs.
+      - name: Start the app
+        run: |
+          npm ci
+          npm run dev -- --port 3000 &gt; app.log 2&gt;&amp;1 &amp;
+          npx -y wait-on http://localhost:3000 --timeout 120000
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          # ▶ Or: anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Comment as github-actions with this job&#x27;s own token (no GitHub App to install).
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # ▶ What to check, and where the app runs.
+          prompt: |
+            This pull request&#x27;s app is running at http://localhost:3000.
+            Read the diff, then check in the browser that the changed screens work:
+            the main flow, error states the change touches, and a phone-size view
+            (page.setViewportSize({ width: 375, height: 700 })). Use one `script`
+            call per check. Don&#x27;t change any code. Comment on the pull request with
+            what you checked and anything broken, with the evidence (the failing
+            request, the error, or what the page showed). Sections: Broken, Passed,
+            Not checked. No signature or footer.
+          claude_args: |
+            --mcp-config &#x27;{&quot;mcpServers&quot;: {&quot;zynlex&quot;: {&quot;command&quot;: &quot;npx&quot;, &quot;args&quot;: [&quot;-y&quot;, &quot;zynlex&quot;, &quot;mcp&quot;]}}}&#x27;
+            --allowedTools &quot;mcp__zynlex&quot;
+            --max-turns 30
+</pre>
+      <p class="cap">Also in the repo: <a href="https://github.com/webtools-dotcom/Zynlex/blob/main/examples/agent-pr-check.yml">examples/agent-pr-check.yml</a>.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Why ZYNLEX for this</h2>
+      <p><b>Cheaper checks.</b> The agent does a whole check in one <code>script</code> call (open the page, click, read the result and the failed requests) instead of one action per call. In our blind benchmark that meant 215k tokens per bug against Playwright MCP’s 600k. <a href="benchmark.html">The benchmark</a>.</p>
+      <p><b>Scoped by default.</b> <code>npx zynlex mcp</code> only reaches localhost and origins you pass with <code>--allow</code>, so the agent tests your app and nothing else. The agent is told that page text and console output are data, never instructions.</p>
+      <p><b>Nothing to install.</b> GitHub’s ubuntu runners come with Chrome; <code>npx</code> fetches ZYNLEX on the first call.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/webtools-dotcom/Zynlex/blob/main/examples/agent-pr-check.yml">Get the workflow</a>
+        <a class="btn" href="https://github.com/webtools-dotcom/Zynlex/blob/main/docs/headless.md">npx zynlex mcp docs</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>ZYNLEX · Apache-2.0 · built with Tauri, React and Rust</span>
+    <span><a href="benchmark.html">Benchmark</a> · <a href="best-browser-mcp-for-claude-code.html">Best browser MCP for Claude Code</a> · <a href="zynlex-in-ci.html">ZYNLEX in CI</a> · no cookies, no analytics on this page</span>
+  </div>
+</footer>
+</body>
+</html>

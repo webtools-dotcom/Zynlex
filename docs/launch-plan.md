@@ -71,8 +71,8 @@ Each with real numbers from the blind round, the per-bug table, and the honest
       the header.
 - [x] `zynlex-vs-chrome-devtools-mcp.html`, `zynlex-vs-agent-browser.html`.
 - [x] `best-browser-mcp-for-claude-code.html`: the roundup people search for.
-- [ ] `zynlex-in-ci.html`: the GitHub Action example, end to end.
-- [ ] Sitemap, internal links, Search Console request for each.
+- [x] `zynlex-in-ci.html`: the GitHub Action example, end to end (tested 2026-12-06 on a private test repo with a Claude plan token).
+- [x] Sitemap, internal links. [ ] Search Console request for each (owner).
 
 ### E. Launch week (owner posts; drafts in [launch-drafts.md](launch-drafts.md))
 
