@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.webtools-dotcom/zynlex",
+  "title": "ZYNLEX",
+  "description": "Browser tools for AI coding agents: a whole check in one script call. Headless on any OS.",
+  "repository": {
+    "url": "https://github.com/webtools-dotcom/Zynlex",
+    "source": "github",
+    "subfolder": "headless"
+  },
+  "websiteUrl": "https://webtools-dotcom.github.io/Zynlex/",
+  "version": "0.21.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "zynlex",
+      "version": "0.21.0",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}

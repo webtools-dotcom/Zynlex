@@ -9,6 +9,7 @@
     "directory": "headless"
   },
   "homepage": "https://github.com/webtools-dotcom/Zynlex",
+  "mcpName": "io.github.webtools-dotcom/zynlex",
   "type": "module",
   "bin": {
     "zynlex": "dist/zynlex.mjs"

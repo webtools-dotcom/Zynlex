@@ -35,8 +35,9 @@ jobs:
           tag="${{ github.event.release.tag_name }}"
           app=$(node -p "require('./package.json').version")
           pkg=$(node -p "require('./headless/package.json').version")
-          echo "tag $tag, app $app, package $pkg"
-          [ "$tag" = "v$app" ] && [ "$app" = "$pkg" ]
+          srv=$(node -p "require('./headless/server.json').version")
+          echo "tag $tag, app $app, package $pkg, server.json $srv"
+          [ "$tag" = "v$app" ] && [ "$app" = "$pkg" ] && [ "$pkg" = "$srv" ]
 
       - name: Test (builds dist/, then runs against headless Chrome)
         run: pnpm --filter zynlex test
@@ -47,3 +48,14 @@ jobs:
       - name: Publish
         working-directory: headless
         run: npm publish --access public --provenance
+
+      # The official MCP Registry (registry.modelcontextprotocol.io) lists the
+      # new version; it checks mcpName in the package just published. Signs in
+      # with this workflow's OIDC token, which proves the io.github.webtools-dotcom
+      # namespace.
+      - name: Publish to the MCP Registry
+        working-directory: headless
+        run: |
+          curl --fail -sSL "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
