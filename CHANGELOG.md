@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-06
+
+### Added
+
+- **ZYNLEX headless, on any OS: `npx zynlex mcp`.** The same agent tools as the
+  app (`script`, `snapshot`, `act`, `check`, `errors`, `network`, `mock`,
+  `viewport`, `screenshot`, `eval`, `wait_for`, `tabs`, `open`) on a headless
+  Chrome, Edge or Chromium, on Windows, macOS and Linux, locally or in CI. Add it
+  with `claude mcp add zynlex -- npx -y zynlex mcp`. Options: `--headed`,
+  `--allow <origin>`, `--browser`, `--cdp`, `--out`. See docs/headless.md.
+- A GitHub Actions example where Claude Code checks a pull request's UI with it
+  (examples/agent-pr-check.yml).
+- A blind benchmark, every tool headless: median 215k tokens per bug with
+  ZYNLEX, against 571k (agent-browser), 600k (Playwright MCP) and 626k (Chrome
+  DevTools MCP). Data and harness in benchmark/.
+
+### Changed
+
+- The agent tools now live in one engine (src/agent) that both the app and the
+  headless package run, so their replies are the same. No change in the app's
+  behaviour.
+
+### Security
+
+- Patched versions of the CSS build tooling (vite, postcss, nanoid,
+  source-map-js). None of it ships in the app.
+
 ## [0.20.3] - 2026-12-02
 
 ### Fixed
@@ -619,7 +646,8 @@ other people could install.
 - The network log captures fetch and XHR, not images, fonts or stylesheets.
 - JWT signatures are decoded, never verified.
 
-[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.20.3...HEAD
+[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.21.0
 [0.20.3]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.3
 [0.20.2]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.2
 [0.20.1]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.1
