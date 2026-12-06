@@ -34,9 +34,9 @@ part (23/24 fixed, our harness, one model).
 
 The npm page still shows November's numbers, and main has the engine split.
 
-- [ ] Version bump in all four files (`package.json`, `headless/package.json`,
+- [x] Version bump in all four files (`package.json`, `headless/package.json`,
       `src-tauri/Cargo.toml`, `tauri.conf.json`), CHANGELOG.
-- [ ] Release build, owner publishes the draft → `npm.yml` publishes `zynlex@0.21.0`
+- [x] Release build, owner publishes the draft → `npm.yml` publishes `zynlex@0.21.0`
       by itself (first automated publish: check it, fix if needed).
 - [ ] Check the npm page shows the new README.
 
@@ -55,9 +55,9 @@ The race template (`D:\PROJECT-TESTINGS\zynlex-film-race`), new project folder.
 
 ### C. Listings (1 day; two steps need the owner's login)
 
-- [ ] **Official MCP Registry** (`registry.modelcontextprotocol.io`): a
-      `server.json` for the npm package, published with `mcp-publisher` (the owner
-      signs in with GitHub once). Clients that browse the registry find it there.
+- [x] **Official MCP Registry** (`registry.modelcontextprotocol.io`):
+      `headless/server.json` and `mcpName`; `npm.yml` publishes to the registry
+      after npm on every release (GitHub OIDC, no sign-in needed).
 - [ ] Glama, mcp.so, bestmcp.it: the `npx zynlex mcp` line and the new numbers
       (Glama follows the README; mcp.so by its update issue).
 - [ ] awesome-mcp-servers #18812: one polite ping with the new benchmark, once.
@@ -67,14 +67,14 @@ The race template (`D:\PROJECT-TESTINGS\zynlex-film-race`), new project folder.
 Each with real numbers from the blind round, the per-bug table, and the honest
 "when to use the other one".
 
-- [ ] `benchmark.html`: the leaderboard, every tool and every round, linked from
+- [x] `benchmark.html`: the leaderboard, every tool and every round, linked from
       the header.
-- [ ] `zynlex-vs-chrome-devtools-mcp.html`, `zynlex-vs-agent-browser.html`.
-- [ ] `best-browser-mcp-for-claude-code.html`: the roundup people search for.
+- [x] `zynlex-vs-chrome-devtools-mcp.html`, `zynlex-vs-agent-browser.html`.
+- [x] `best-browser-mcp-for-claude-code.html`: the roundup people search for.
 - [ ] `zynlex-in-ci.html`: the GitHub Action example, end to end.
 - [ ] Sitemap, internal links, Search Console request for each.
 
-### E. Launch week (owner posts; I draft in the owner's voice)
+### E. Launch week (owner posts; drafts in [launch-drafts.md](launch-drafts.md))
 
 | Day | Where | What |
 |---|---|---|
@@ -101,7 +101,7 @@ first; replies to every comment; no post linking another post.
 
 - OK for this plan and its order.
 - Publishing the 0.21.0 draft (A).
-- One GitHub sign-in for the MCP Registry (C).
+- Fix the npm Trusted Publisher entry (A): 0.21.0's automated publish failed with "OIDC token exchange error - package not found".
 - Every post and reply (E, F): I draft, the owner edits and posts.
 
 ## Rules that still apply
