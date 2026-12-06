@@ -47,7 +47,11 @@ jobs:
 
       - name: Publish
         working-directory: headless
-        run: npm publish --access public --provenance --loglevel verbose
+        # A rerun skips a version npm already has, so the registry step can retry.
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "zynlex@$v" version >/dev/null 2>&1; then echo "zynlex@$v is already on npm"; exit 0; fi
+          npm publish --access public --provenance
 
       # The official MCP Registry (registry.modelcontextprotocol.io) lists the
       # new version; it checks mcpName in the package just published. Signs in
@@ -57,5 +61,8 @@ jobs:
         working-directory: headless
         run: |
           curl --fail -sSL "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.1/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          # npm takes a minute to serve a version it has just accepted.
+          v=$(node -p "require('./package.json').version")
+          for i in $(seq 30); do npm view "zynlex@$v" version >/dev/null 2>&1 && break; sleep 10; done
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
