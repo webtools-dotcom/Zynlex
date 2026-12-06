@@ -59,6 +59,8 @@ interface TabState {
   /** Resolves once the target is attached and its domains are on. */
   ready: Promise<void>;
   mainFrame?: string;
+  /** Bumped when the main frame starts loading, so a stale `loaded` can't clear a newer load. */
+  loads: number;
   console: ConsoleEntry[];
   logs: ConsoleEntry[];
   counts?: ConsoleCounts;
@@ -353,6 +355,7 @@ export class CdpHost implements Host {
     const state: TabState = {
       tab: { id, url, title: "", isLoading: true, workspaceId: SCOPE_ID, lastActiveAt: Date.now() },
       ready: Promise.resolve(),
+      loads: 0,
       console: [],
       logs: [],
       rows: [],
@@ -405,6 +408,7 @@ export class CdpHost implements Host {
   }
 
   private async loaded(s: TabState): Promise<void> {
+    const load = s.loads;
     try {
       const r = await this.cdpNow<{ result: { value?: unknown } }>(s, "Runtime.evaluate", {
         expression: "document.title",
@@ -414,7 +418,7 @@ export class CdpHost implements Host {
     } catch {
       // Navigated again meanwhile; the next stop reads it.
     }
-    this.mark(s.tab.id, false);
+    if (s.loads === load) this.mark(s.tab.id, false);
   }
 
   private forget(s: TabState): void {
@@ -514,7 +518,10 @@ export class CdpHost implements Host {
     }
     switch (method) {
       case "Page.frameStartedLoading":
-        if (p.frameId === s.mainFrame) this.mark(s.tab.id, true);
+        if (p.frameId === s.mainFrame) {
+          s.loads++;
+          this.mark(s.tab.id, true);
+        }
         break;
       case "Page.frameStoppedLoading":
         // The title first, then "loaded": settle waits on the flag, so replies carry the page's title.

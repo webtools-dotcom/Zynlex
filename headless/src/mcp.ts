@@ -30,15 +30,28 @@ const tools = (TOOLS as { name: string }[]).filter((t) => t.name !== "recording"
 export async function serveMcp(opts: McpOptions): Promise<void> {
   let conn: Connection | null = null;
   let starting: Promise<void> | null = null;
-  // The browser starts on the first call that needs it, not on tools/list.
-  const ready = () =>
-    (starting ??= (async () => {
-      conn = opts.cdp
-        ? await attach(opts.cdp)
-        : launch({ headed: opts.headed, browser: opts.browser });
-      const outDir = opts.out ?? mkdtempSync(join(tmpdir(), "zynlex-agent-"));
-      setHost(new CdpHost(conn, { allow: opts.allow, outDir }));
-    })());
+  // The browser starts on the first call that needs it, not on tools/list,
+  // and again on the next call if it went away (crashed, closed, disconnected).
+  const ready = () => {
+    if ((conn as Connection | null)?.closed) {
+      conn = null;
+      starting = null;
+    }
+    if (!starting) {
+      starting = (async () => {
+        conn = opts.cdp
+          ? await attach(opts.cdp)
+          : launch({ headed: opts.headed, browser: opts.browser });
+        const outDir = opts.out ?? mkdtempSync(join(tmpdir(), "zynlex-agent-"));
+        setHost(new CdpHost(conn, { allow: opts.allow, outDir }));
+      })().catch((e) => {
+        // A failed start is retried on the next call, not remembered.
+        starting = null;
+        throw e;
+      });
+    }
+    return starting;
+  };
 
   const call = async (tool: string, args: Record<string, unknown>): Promise<[boolean, string]> => {
     try {
@@ -112,7 +125,9 @@ export async function serveMcp(opts: McpOptions): Promise<void> {
       send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
       return;
     }
-    queue = queue.then(() => handle(msg)).catch((e) => {
+    queue = queue
+      .then(() => handle(msg))
+      .catch((e) => {
         process.stderr.write(`${e?.stack ?? e}\n`);
       });
   });

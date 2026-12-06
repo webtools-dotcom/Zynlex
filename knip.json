@@ -15,6 +15,10 @@
       "project": [
         "src/**/*.{ts,mjs}",
         "test/**/*.ts"
+      ],
+      "ignoreBinaries": [
+        "pkill",
+        "powershell"
       ]
     }
   }

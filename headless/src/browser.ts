@@ -60,13 +60,15 @@ export interface Connection {
   ): Promise<T>;
   onEvent(listener: (e: CdpEvent) => void): () => void;
   close(): Promise<void>;
+  /** True once the browser has gone (exited, crashed, disconnected). */
+  readonly closed: boolean;
 }
 
 class Wire implements Connection {
   private id = 0;
   private pending = new Map<number, { res: (v: never) => void; rej: (e: Error) => void }>();
   private listeners = new Set<(e: CdpEvent) => void>();
-  private closed = false;
+  closed = false;
 
   constructor(
     private write: (msg: string) => void,
@@ -161,6 +163,11 @@ export function launch(opts: LaunchOptions = {}): Connection {
     setTimeout(() => rmSync(profile, { recursive: true, force: true }), 500).unref();
   };
   const wire = new Wire((m) => toBrowser.write(`${m}\0`), cleanup);
+  // A write racing the browser's exit fails with EPIPE: without a listener that
+  // error would be uncaught and take the whole MCP server down with it.
+  const broken = (e: Error) => wire.gone(`Lost the browser: ${e.message}`);
+  toBrowser.on("error", broken);
+  fromBrowser.on("error", broken);
   let buf = Buffer.alloc(0);
   fromBrowser.on("data", (chunk: Buffer) => {
     buf = Buffer.concat([buf, chunk]);
@@ -203,5 +210,8 @@ export async function attach(endpoint: string): Promise<Connection> {
     send: (m, p, s) => wire.send(m, p, s),
     onEvent: (l) => wire.onEvent(l),
     close: async () => ws.close(),
+    get closed() {
+      return wire.closed;
+    },
   };
 }

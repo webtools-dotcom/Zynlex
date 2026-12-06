@@ -81,5 +81,9 @@ export function runScript(
       },
     );
     worker.on("error", (e) => finish([false, `Script engine error: ${e.message}`]));
+    // Exiting without a "done" (a WASM abort): say so now, not after the kill timer.
+    worker.on("exit", (code) =>
+      finish([false, `The script engine stopped unexpectedly (exit code ${code}).`]),
+    );
   });
 }

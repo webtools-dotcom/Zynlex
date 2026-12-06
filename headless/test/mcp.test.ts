@@ -83,6 +83,30 @@ return { status: resp.status(), comments: await page.locator('#comments li').all
     expect(r.text).toMatch(/Sent before it failed: POST \/api\/comment 404/);
   });
 
+  it("starts a new browser when the old one dies", async () => {
+    // Kill the browser this server launched (its direct children).
+    if (process.platform === "win32") {
+      execFileSync("powershell", [
+        "-NoProfile",
+        "-Command",
+        `Get-CimInstance Win32_Process -Filter "ParentProcessId=${server.pid}" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
+      ]);
+    } else {
+      execFileSync("pkill", ["-KILL", "-P", String(server.pid)]);
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+    const r = await tool("script", {
+      code: `await page.goto('${app.url}'); return await page.title();`,
+    });
+    // The first call after the crash may report the loss; the server must survive and recover.
+    const again = r.isError
+      ? await tool("script", { code: `await page.goto('${app.url}'); return await page.title();` })
+      : r;
+    expect(again.isError).toBe(false);
+    expect(again.text).toContain("Fixture");
+    expect(server.exitCode).toBeNull();
+  });
+
   it("refuses an unknown tool", async () => {
     const r = await tool("recording");
     expect(r.isError).toBe(true);
