@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Agent `script`: `page.removeAllListeners('dialog')` and `page.addListener` work, as in Playwright; a script that swapped its dialog handler this way failed with "not a function".
+
 ## [0.21.0] - 2026-12-06
 
 ### Added

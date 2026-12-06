@@ -108,4 +108,22 @@ describe("script sandbox (parity with zynlex-mcp.rs)", () => {
     const [ok] = await run("const a = []; for (;;) a.push('x'.repeat(1e6));");
     expect(ok).toBe(false);
   });
+
+  it("drops dialog handlers with removeAllListeners", async () => {
+    const answers: unknown[] = [];
+    const host = async (_t: string, args: Record<string, unknown>): Promise<[boolean, string]> => {
+      if (args.op === "act") return [true, '{"dialog":{"type":"confirm","message":"Return it?"}}'];
+      if (args.op === "dialog") answers.push(args.accept);
+      if (args.op === "problems") return [true, '{"lines":[]}'];
+      return [true, '{"dialog":null}'];
+    };
+    const [ok, text] = await runScript(
+      "page.on('dialog', d => d.accept()); await page.click('#a'); page.removeAllListeners('dialog'); await page.click('#a'); return 'done';",
+      "",
+      host,
+    );
+    expect(ok).toBe(true);
+    expect(answers).toEqual([true, false]);
+    expect(text).toContain('Dismissed confirm "Return it?" (no page.on("dialog") handler).');
+  });
 });

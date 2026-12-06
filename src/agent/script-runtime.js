@@ -576,6 +576,13 @@ const page = Object.assign(__scope(""), {
   removeListener(event, fn) {
     return page.off(event, fn);
   },
+  addListener(event, fn) {
+    return page.on(event, fn);
+  },
+  removeAllListeners(event) {
+    if (event === undefined || event === "dialog") __handlers.length = 0;
+    return page;
+  },
   async screenshot(o = {}) {
     return __call("screenshot", __withTab({ full: !!o.fullPage }));
   },
