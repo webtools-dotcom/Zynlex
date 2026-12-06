@@ -29,7 +29,7 @@ claude mcp add zynlex zynlex-mcp
 
 On macOS, Linux or in CI, the same tools run headless: `claude mcp add zynlex -- npx -y zynlex mcp` ([how](#on-macos-linux-or-in-ci-npx-zynlex-mcp)).
 
-<img src=".github/assets/benchmark.svg" alt="Median tokens Claude Code used per bug fixed, on 8 new bugs: ZYNLEX 176k (222k before the fixes those runs led to), OpenCode Browse 290k, Playwright MCP 511k, agent-browser 541k, Chrome DevTools MCP 565k." width="760" />
+<img src=".github/assets/benchmark.svg" alt="Median tokens Claude Code used per bug fixed, on 8 bugs written blind, every tool headless: ZYNLEX 215k, agent-browser 571k, Playwright MCP 600k, Chrome DevTools MCP 626k." width="760" />
 
 <sub>[How this was measured, with every run's data](benchmark/README.md)</sub>
 
@@ -70,18 +70,19 @@ Developer flagged e15 button "Apply": does nothing on mobile
 
 The agent can do a whole check in one `script` call: open the page, do the steps, return just what it needs to see. Claude Code re-sends its whole context on every turn, so fewer turns means fewer tokens. Step by step, each `act` already returns what changed on the page and any new errors, and steps it already knows (type, then press Enter) go in a single call.
 
-The latest run (2026-11-17): eight new bugs in a new app, written by an agent told nothing about any browser tool, then Claude Code (Sonnet) fixing each one three times with each tool, all the same day.
+The latest round (December 2026): eight new bugs in a new app, written by an agent told nothing about any browser tool, after ZYNLEX was frozen. Then Claude Code (Sonnet) fixed each one three times with each tool, **every tool headless** on the same laptop, so time is a fair comparison too.
 
-| | ZYNLEX | ZYNLEX, before these fixes | OpenCode Browse | Playwright MCP | agent-browser | Chrome DevTools MCP |
-|---|---|---|---|---|---|---|
-| Bugs fixed | 24/24 | 24/24 | 24/24 | 24/24 | 24/24 | 23/24 |
-| Tokens per bug (median) | **176k** | 222k | 290k | 511k | 541k | 565k |
-| Cost per bug (average) | **$0.17** | $0.21 | $0.23 | $0.38 | $0.35 | $0.38 |
-| Browser calls per bug (median) | **2** | 5.5 | 7.5 | 14.5 | 15 | 14 |
-| Time per bug (median) | **42 s** | 57 s | 55 s | 66 s | 132 s | 61 s |
-| Tokens, all 24 runs | **4.35M** | 6.16M | 6.69M | 14.84M | 13.98M | 14.63M |
+| | ZYNLEX (`npx zynlex mcp`) | agent-browser | Playwright MCP | Chrome DevTools MCP |
+|---|---|---|---|---|
+| Bugs fixed | 23/24 | 23/24 | 24/24 | 24/24 |
+| Tokens per bug (median) | **215k** | 571k | 600k | 626k |
+| Cost per bug (average) | **$0.27** | $0.39 | $0.49 | $0.45 |
+| Browser calls per bug (median) | **3** | 13.5 | 13.5 | 13 |
+| Turns per bug (median) | **9** | 20 | 20 | 18.5 |
+| Time per bug (median) | **56 s** | 170 s | 72 s | 64 s |
+| Tokens, all 24 runs | **5.61M** | 14.68M | 17.92M | 16.69M |
 
-The ZYNLEX column was measured on 0.19.0, the build these runs led to; the next round will measure the current version. ZYNLEX was cheapest before we touched it, too. Reading its runs then showed where agents wasted calls (a script reusing a tab still set to phone size, typing that couldn't trigger a keystroke race, Playwright methods agents expect), and fixing those took it from 222k to 176k, cheapest on all eight bugs. Those fixes were made with these bugs in view, so the column before them is the blind number. Tokens are every input token of the whole run, the agent's instructions and every retry included, and a failed run counts too. It's our own harness, on one machine, with one model family, which is why the harness, the buggy apps, the graders and every run's result are in [benchmark/](benchmark/README.md) for you to rerun.
+ZYNLEX was cheapest on all eight bugs. Its one failure, like agent-browser's, was the same misreading of one bug (renewing a loan kept the later due date instead of adding 14 days), not a browser problem. Tokens are every input token of the whole run, the agent's instructions and every retry included, and a failed run counts too. OpenCode Browse sat this round out because it has no headless mode; in the round before (November, the desktop app, not blind for its final numbers) ZYNLEX used 176k tokens per bug against Browse's 290k and Playwright MCP's 511k. It's our own harness, on one machine, with one model family, which is why the harness, the buggy apps, the graders and every run's result are in [benchmark/](benchmark/README.md) for you to rerun.
 
 ## What a session looks like
 
@@ -189,7 +190,7 @@ The same tools, with the same replies, on a headless Chromium of their own: the 
 claude mcp add zynlex -- npx -y zynlex mcp
 ```
 
-On three benchmark bugs it used the same tokens as the app (126k, 154k, 130k against 129k, 152k, 130k). What it doesn't have is the app's window: no pointing, recording or taking over (`--headed` lets you watch). `--allow <origin>` lets it reach a staging site. Details: [docs/headless.md](docs/headless.md).
+It's what ran in the blind round above; on three earlier bugs it used the same tokens as the app (126k, 154k, 130k against 129k, 152k, 130k). What it doesn't have is the app's window: no pointing, recording or taking over (`--headed` lets you watch). `--allow <origin>` lets it reach a staging site. Details: [docs/headless.md](docs/headless.md).
 
 ## It's a developer's browser first
 

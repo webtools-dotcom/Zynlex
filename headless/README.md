@@ -38,8 +38,10 @@ return { status: resp.status(), comments: await page.locator('#comments li').all
   net-9 POST 404 /api/events/2/comment
 ```
 
-In our benchmark (Claude Code, 8 bugs × 3 runs) that took a median 176k tokens
-per fixed bug, against 511k with Playwright MCP. The data and harness are in
+In a blind benchmark (Claude Code, 8 bugs written after ZYNLEX was frozen,
+3 runs each, every tool headless) that took a median 215k tokens per bug,
+against 600k with Playwright MCP, 626k with Chrome DevTools MCP and 571k with
+agent-browser. The data and harness are in
 the repo: [benchmark](https://github.com/webtools-dotcom/Zynlex/tree/main/benchmark).
 
 ## Tools

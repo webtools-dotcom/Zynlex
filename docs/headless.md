@@ -86,5 +86,8 @@ Claude Code (Sonnet), benchmark tasks `comments`, `cancel` and `mobile`
 | `npx zynlex mcp` | 126k / 154k / 130k | 2 / 3 / 2 |
 | ZYNLEX app | 129k / 152k / 130k | 3 / 3 / 2 |
 
-A full headless round against the other agent browsers is planned: see
-[headless-plan.md](headless-plan.md).
+The blind headless round against the other agent browsers (December 2026,
+8 bugs written after this package was frozen, 3 runs each, every tool headless):
+median 215k tokens per bug against agent-browser 571k, Playwright MCP 600k and
+Chrome DevTools MCP 626k, cheapest on all 8 bugs, 56 s per bug against 64–170 s.
+Details and every run: [benchmark/README.md](../benchmark/README.md).

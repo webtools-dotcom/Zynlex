@@ -2,7 +2,7 @@
 
 How much does it cost Claude Code to find and fix a bug in a local web app,
 depending on the browser tool it has? This folder has everything needed to
-check the numbers in ZYNLEX's README: the harness, the four buggy apps, the
+check the numbers in ZYNLEX's README: the harness, the five buggy apps, the
 graders and every result row.
 
 ## What one run is
@@ -26,10 +26,11 @@ Each tool gets the same prompt, the same model and the same app copy.
 | Name in results | Tool | Version |
 |---|---|---|
 | `zynlex` | ZYNLEX's MCP server, `zynlex-mcp` | see each results file |
-| `playwright` | [Playwright MCP](https://github.com/microsoft/playwright-mcp), Chrome, headless, isolated | 0.0.83; 0.0.85 on the fresh set |
-| `devtools` | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp), headless, isolated | 1.12.0; 1.13.0 on the fresh set |
+| `zheadless` | ZYNLEX headless, `npx zynlex mcp` (headless Chrome) | 0.20.3 |
+| `playwright` | [Playwright MCP](https://github.com/microsoft/playwright-mcp), Chrome, headless, isolated | 0.0.83; 0.0.85 on the fresh set; 0.0.86 on the blind headless set |
+| `devtools` | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp), headless, isolated | 1.12.0; 1.13.0 on the fresh set; 1.15.0 on the blind headless set |
 | `pwcli` | [playwright-cli](https://www.npmjs.com/package/@playwright/cli), through Bash | 0.1.22 |
-| `agentbrowser` | [agent-browser](https://www.npmjs.com/package/agent-browser), through Bash | 0.41.0; 0.43.0 on the fresh set |
+| `agentbrowser` | [agent-browser](https://www.npmjs.com/package/agent-browser), through Bash | 0.41.0; 0.43.0 on the fresh set; 0.45.0 on the blind headless set |
 | `kitesurf` | Playwright MCP over CDP to [Kitesurf](https://github.com/cloudflare/kitesurf), Cloudflare's WebAssembly browser engine, run locally with `wrangler dev` | MCP 0.0.83, Kitesurf `c7b1301` |
 | `browse` | [OpenCode Browse](https://github.com/anomalyco/browse): MCP server + extension in a Chromium with its own profile; Claude Code gets its `execute` tool | 0.1.0; 0.1.1 on the fresh set |
 
@@ -49,6 +50,11 @@ Each tool gets the same prompt, the same model and the same app copy.
   their grader (`grade4.mjs`). Each fix was checked to turn its grader from
   FAIL to PASS on its own; the solutions are kept out of this folder so no
   agent can read them.
+- **Blind headless set** (`fixture5`, Shelfwise, a library loans app;
+  `booksearch`, `order`, `returnconfirm`, `renew`, `pages`, `menu`, `stale`,
+  `limit`): eight bugs written on 2026-12-03 the same way, with `grade5.mjs`,
+  and committed (`28b9d2b`) before any tool ran. ZYNLEX was the published npm
+  package 0.20.3, unchanged since before the bugs were written.
 
 ## Results
 
@@ -56,6 +62,55 @@ All rows: Claude Code, `sonnet`, one Windows 11 laptop, 5 repeats per task and
 tool (3 on the fresh set). "Tokens" is the median input tokens per task, cache reads included: most
 of it is Claude Code re-sending its own context every turn, so a tool that
 needs fewer turns wins even when its replies are the same size.
+
+### Blind headless set, 8 tasks (2026-12-03 to 12-06)
+
+`results/blind-headless-2026-12.jsonl`, 3 repeats. The fairest round so far:
+the bugs were written after ZYNLEX was frozen, and **every tool ran headless**
+on the same laptop, so time is comparable too. Tools ran in a random order per
+bug (`run.py --shuffle-seed blind5`). OpenCode Browse is left out: it drives a
+real browser through a Chrome extension and has no headless mode. The round
+was paused three times and resumed (`blind5.py`); one run that a Claude usage
+limit cut short was not recorded and was run again.
+
+| Tool | Fixed | Tokens | Turns | Browser calls | Cost per task | Total cost |
+|---|---|---|---|---|---|---|
+| ZYNLEX headless 0.20.3 | 23/24 | 215k | 9 | 3 | $0.270 | $6.47 |
+| agent-browser 0.45.0 | 23/24 | 571k | 20 | 13.5 | $0.394 | $9.46 |
+| Playwright MCP 0.0.86 | 24/24 | 600k | 20 | 13.5 | $0.487 | $11.69 |
+| Chrome DevTools MCP 1.15.0 | 24/24 | 626k | 18.5 | 13 | $0.454 | $10.90 |
+
+| Tool | Tokens, all runs | Cheapest run | Dearest run | Time per run (median) | Time, all runs |
+|---|---|---|---|---|---|
+| ZYNLEX headless 0.20.3 | 5.61M | 129k | 415k | 56 s | 26.6 min |
+| agent-browser 0.45.0 | 14.68M | 228k | 1,467k | 170 s | 68.4 min |
+| Playwright MCP 0.0.86 | 17.92M | 373k | 1,462k | 72 s | 40.6 min |
+| Chrome DevTools MCP 1.15.0 | 16.69M | 337k | 1,237k | 64 s | 35.8 min |
+
+Median input tokens per task (fixed runs out of 3):
+
+| Task | ZYNLEX headless | agent-browser | Playwright MCP | DevTools MCP |
+|---|---|---|---|---|
+| `booksearch` | **219k** | 575k | 453k | 617k |
+| `order` | **284k** | 340k | 599k | 339k |
+| `returnconfirm` | **199k** | 705k | 1,125k | 640k |
+| `renew` | **180k** (2/3) | 471k (2/3) | 455k | 575k |
+| `pages` | **142k** | 255k | 600k | 615k |
+| `menu` | **157k** | 510k | 386k | 479k |
+| `stale` | **397k** | 722k | 1,044k | 1,123k |
+| `limit` | **250k** | 767k | 1,196k | 1,203k |
+
+ZYNLEX headless was cheapest on all eight. Median time per task, in seconds
+(same order): `booksearch` 65 / 153 / 62 / 63, `order` 60 / 94 / 71 / 56,
+`returnconfirm` 50 / 241 / 181 / 65, `renew` 47 / 174 / 53 / 61, `pages` 33 /
+82 / 63 / 62, `menu` 36 / 148 / 51 / 63, `stale` 119 / 185 / 154 / 193,
+`limit` 98 / 260 / 161 / 120. It wasn't fastest on every task, but was over all
+24 runs (56 s median against 64 s, 72 s and 170 s).
+
+The two failures are the same misreading, not a browser problem: in
+`zheadless-renew-2` and `agentbrowser-renew-1` the agent made renewing keep the
+later of the two due dates instead of adding 14 days to the current one, so a
+renewal changed nothing and the grader failed it.
 
 ### Fresh set, 8 tasks (2026-11-17)
 

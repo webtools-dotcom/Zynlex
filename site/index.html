@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ZYNLEX — the browser you share with your AI coding agent</title>
-<meta name="description" content="Claude Code, Codex and other coding agents test your localhost app in the ZYNLEX window you have open: you watch, point at the bug, and take over. 66% fewer tokens than Playwright MCP in our benchmark. Free and open source, for Windows.">
+<meta name="description" content="Claude Code, Codex and other coding agents test your localhost app in the ZYNLEX window you have open: you watch, point at the bug, and take over. 64% fewer tokens than Playwright MCP in a blind benchmark. Free and open source, for Windows.">
 <link rel="canonical" href="https://webtools-dotcom.github.io/Zynlex/">
 <meta name="google-site-verification" content="9Q4K2e-goWxYj6dtyAuMrmWMlEBoJ6bRvROzd7q3PBM">
 <link rel="icon" type="image/png" href="favicon.png">
@@ -240,12 +240,12 @@ footer a { color: var(--muted); }
         <div><b>Safe by default</b><p>Only <code>localhost</code> and staging you allow. Never production. Page text reaches the agent as data, not instructions.</p></div>
       </div>
       <div class="nums">
-        <div class="num"><b>24/24</b><span>bugs fixed, same as Playwright MCP</span></div>
-        <div class="num"><b>66% fewer</b><span>tokens per bug: 176k vs 511k</span></div>
-        <div class="num"><b>52% less</b><span>cost per bug: $0.165 vs $0.347</span></div>
-        <div class="num"><b>8</b><span>turns per bug, vs 19.5</span></div>
+        <div class="num"><b>64% fewer</b><span>tokens per bug: 215k vs 600k</span></div>
+        <div class="num"><b>36% less</b><span>cost per bug: $0.26 vs $0.41</span></div>
+        <div class="num"><b>9</b><span>turns per bug, vs 20</span></div>
+        <div class="num"><b>56 s</b><span>per bug, vs 72 s</span></div>
       </div>
-      <p class="muted" style="font-size:13px;margin-top:16px">Claude Code (Sonnet) fixing eight new bugs, three runs each, every tool on the same day (medians). OpenCode Browse: 290k tokens. ZYNLEX before the fixes those runs led to: 222k. Our harness on one machine, so <a href="https://github.com/webtools-dotcom/Zynlex/tree/main/benchmark">the data and harness are public</a>. Keep Playwright for CI, headless runs and other browsers. <a href="zynlex-vs-playwright-mcp.html">ZYNLEX vs Playwright MCP, bug by bug →</a></p>
+      <p class="muted" style="font-size:13px;margin-top:16px">Claude Code (Sonnet) fixing eight bugs written blind, after ZYNLEX was frozen, three runs each, every tool headless on the same laptop (medians). Fixed: ZYNLEX 23/24, Playwright MCP 24/24, Chrome DevTools MCP 626k tokens and 24/24, agent-browser 571k and 23/24. Our harness on one machine, so <a href="https://github.com/webtools-dotcom/Zynlex/tree/main/benchmark">the data and harness are public</a>. Keep Playwright for your test suite and for Firefox and WebKit. <a href="zynlex-vs-playwright-mcp.html">ZYNLEX vs Playwright MCP, bug by bug →</a></p>
     </div>
   </section>
 
