@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser MCP benchmark: tokens, turns and cost with Claude Code</title>
+<meta name="description" content="A blind benchmark of browser tools for AI coding agents: Claude Code fixed 8 bugs 3 times with each of ZYNLEX, Playwright MCP, Chrome DevTools MCP and agent-browser, all headless. Tokens, calls, turns, time, cost and fixes per tool and per bug.">
+<link rel="canonical" href="https://webtools-dotcom.github.io/Zynlex/benchmark.html">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#0b0b0a">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="ZYNLEX">
+<meta property="og:title" content="Browser MCP benchmark for Claude Code">
+<meta property="og:description" content="Blind, all headless: tokens, turns, time and cost per bug for ZYNLEX, Playwright MCP, Chrome DevTools MCP and agent-browser.">
+<meta property="og:url" content="https://webtools-dotcom.github.io/Zynlex/benchmark.html">
+<meta property="og:image" content="https://webtools-dotcom.github.io/Zynlex/assets/race-poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.png" alt="" width="22" height="22">ZYNLEX</a>
+    <nav>
+      <a class="opt" href="./#agents">AI agents</a>
+      <a class="opt" href="./#features">Features</a>
+      <a href="benchmark.html" aria-current="page">Benchmark</a>
+      <a class="opt" href="./#faq">FAQ</a>
+      <a href="https://github.com/webtools-dotcom/Zynlex">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div class="eyebrow">Benchmark · browser tools for coding agents</div>
+    <h1>Which browser tool costs a coding agent the least?</h1>
+    <p class="lede">Claude Code fixed the same eight bugs three times with each browser tool, every tool headless on one laptop. The bugs were written by an agent told nothing about any of the tools. Same model, same prompt, same file tools; only the browser tool changed.</p>
+
+    <div class="scroll"><table>
+      <tr><th>December 2026, blind</th><th class="n">Tokens per bug</th><th class="n">Fixed</th><th class="n">Browser calls</th><th class="n">Turns</th><th class="n">Time</th><th class="n">Cost</th></tr>
+      <tr><td><a href="./">ZYNLEX</a> (<code>npx zynlex mcp</code>)</td><td class="n win">215k</td><td class="n">23 / 24</td><td class="n win">3</td><td class="n win">9</td><td class="n win">56 s</td><td class="n win">$0.26</td></tr>
+      <tr><td><a href="zynlex-vs-agent-browser.html">agent-browser</a></td><td class="n">571k</td><td class="n">23 / 24</td><td class="n">13.5</td><td class="n">20</td><td class="n">170 s</td><td class="n">$0.37</td></tr>
+      <tr><td><a href="zynlex-vs-playwright-mcp.html">Playwright MCP</a></td><td class="n">600k</td><td class="n">24 / 24</td><td class="n">13.5</td><td class="n">20</td><td class="n">72 s</td><td class="n">$0.41</td></tr>
+      <tr><td><a href="zynlex-vs-chrome-devtools-mcp.html">Chrome DevTools MCP</a></td><td class="n">626k</td><td class="n">24 / 24</td><td class="n">13</td><td class="n">18.5</td><td class="n">64 s</td><td class="n">$0.40</td></tr>
+    </table></div>
+    <p class="cap">Medians over 24 runs per tool (8 bugs × 3). Tokens are every input token of a run, cache reads included. Both ZYNLEX and agent-browser misses were the same misreading of one bug, not a browser problem.</p>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>Per bug</h2>
+      <p>Median input tokens, three runs each. Lower is better. ZYNLEX was cheapest on all eight.</p>
+      <div class="scroll"><table>
+        <tr><th>Bug</th><th class="n">ZYNLEX</th><th class="n">Playwright MCP</th><th class="n">Chrome DevTools MCP</th><th class="n">agent-browser</th></tr>
+        <tr><td>search for “C++ Primer” finds nothing</td><td class="n win">219k</td><td class="n">453k</td><td class="n">617k</td><td class="n">575k</td></tr>
+        <tr><td>loans not sorted by due date</td><td class="n win">284k</td><td class="n">599k</td><td class="n">339k</td><td class="n">340k</td></tr>
+        <tr><td>cancelling the confirm still returns the book</td><td class="n win">199k</td><td class="n">1,125k</td><td class="n">640k</td><td class="n">705k</td></tr>
+        <tr><td>renewing moves the due date earlier</td><td class="n win">180k*</td><td class="n">455k</td><td class="n">575k</td><td class="n">471k*</td></tr>
+        <tr><td>paging hides two books</td><td class="n win">142k</td><td class="n">600k</td><td class="n">615k</td><td class="n">255k</td></tr>
+        <tr><td>Menu does nothing on a phone</td><td class="n win">157k</td><td class="n">386k</td><td class="n">479k</td><td class="n">510k</td></tr>
+        <tr><td>new loan missing until reload</td><td class="n win">397k</td><td class="n">1,044k</td><td class="n">1,123k</td><td class="n">722k</td></tr>
+        <tr><td>loan limit error never shown</td><td class="n win">250k</td><td class="n">1,196k</td><td class="n">1,203k</td><td class="n">767k</td></tr>
+      </table></div>
+      <p class="cap">* 2 of 3 fixed.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>The round before: November 2026</h2>
+      <p>Eight other bugs, three runs each, every tool the same day. ZYNLEX ran as the Windows app in a real window, the others headless, so time doesn’t compare as cleanly as in December. “ZYNLEX 0.19” was built with these bugs in view; “ZYNLEX, blind” is the build before it, which had never seen them.</p>
+      <div class="scroll"><table>
+        <tr><th>November 2026</th><th class="n">Tokens per bug</th><th class="n">Fixed</th><th class="n">Browser calls</th><th class="n">Turns</th><th class="n">Cost</th></tr>
+        <tr><td>ZYNLEX 0.19 (tuned)</td><td class="n win">176k</td><td class="n">24 / 24</td><td class="n win">2</td><td class="n win">8</td><td class="n win">$0.17</td></tr>
+        <tr><td>ZYNLEX, blind</td><td class="n">222k</td><td class="n">24 / 24</td><td class="n">5.5</td><td class="n">11.5</td><td class="n">$0.19</td></tr>
+        <tr><td>OpenCode Browse</td><td class="n">290k</td><td class="n">24 / 24</td><td class="n">7.5</td><td class="n">13.5</td><td class="n">$0.22</td></tr>
+        <tr><td>Playwright MCP</td><td class="n">511k</td><td class="n">24 / 24</td><td class="n">14.5</td><td class="n">19.5</td><td class="n">$0.35</td></tr>
+        <tr><td>agent-browser</td><td class="n">541k</td><td class="n">24 / 24</td><td class="n">15</td><td class="n">21.5</td><td class="n">$0.37</td></tr>
+        <tr><td>Chrome DevTools MCP</td><td class="n">565k</td><td class="n">23 / 24</td><td class="n">14</td><td class="n">19</td><td class="n">$0.35</td></tr>
+      </table></div>
+      <p class="cap">OpenCode Browse has no headless mode, so it isn’t in the December round.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>What makes the difference</h2>
+      <p><b>Turns.</b> Claude Code sends its whole conversation again on every turn, so a run’s cost follows how many turns it takes far more than how long each browser reply is. The tools that cost least are the ones where the agent needed fewest turns.</p>
+      <p><b>How many steps fit in one call.</b> With ZYNLEX the agent writes one short script (open the page, do the steps, return what it needs to see) and runs it again unchanged after the fix. With the others, agents mostly took one action per call: navigate, snapshot, click, snapshot, and again after the fix.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>How it was run</h2>
+      <ul>
+        <li>Each run starts a fresh copy of a small web app with one planted bug on its own port. Headless Claude Code (<code>claude -p</code>, Sonnet) gets the bug report, file tools and exactly one browser tool. A separate grader checks the fix in a browser and marks it pass or fail.</li>
+        <li>December: bugs written and committed after ZYNLEX 0.20.3 was published; nothing in ZYNLEX changed until the round was done. Tools in a random order per bug. Playwright MCP 0.0.86, Chrome DevTools MCP 1.15.0, agent-browser 0.45.0, 2026-12-03 to 12-06.</li>
+        <li>Our harness, our bugs, one machine, one model. Every result row and the harness are public, so you can rerun it or add your own tool.</li>
+      </ul>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/webtools-dotcom/Zynlex/tree/main/benchmark">Harness and every result row</a>
+        <a class="btn" href="best-browser-mcp-for-claude-code.html">Which one to pick</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>ZYNLEX · Apache-2.0 · built with Tauri, React and Rust</span>
+    <span><a href="benchmark.html">Benchmark</a> · <a href="best-browser-mcp-for-claude-code.html">Best browser MCP for Claude Code</a> · <a href="https://github.com/webtools-dotcom/Zynlex/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/webtools-dotcom/Zynlex/issues">Issues</a> · no cookies, no analytics on this page</span>
+  </div>
+</footer>
+</body>
+</html>

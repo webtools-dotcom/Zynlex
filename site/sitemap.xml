@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://webtools-dotcom.github.io/Zynlex/</loc><lastmod>2026-12-06</lastmod></url>
+  <url><loc>https://webtools-dotcom.github.io/Zynlex/benchmark.html</loc><lastmod>2026-12-06</lastmod></url>
+  <url><loc>https://webtools-dotcom.github.io/Zynlex/best-browser-mcp-for-claude-code.html</loc><lastmod>2026-12-06</lastmod></url>
   <url><loc>https://webtools-dotcom.github.io/Zynlex/zynlex-vs-playwright-mcp.html</loc><lastmod>2026-12-06</lastmod></url>
+  <url><loc>https://webtools-dotcom.github.io/Zynlex/zynlex-vs-chrome-devtools-mcp.html</loc><lastmod>2026-12-06</lastmod></url>
+  <url><loc>https://webtools-dotcom.github.io/Zynlex/zynlex-vs-agent-browser.html</loc><lastmod>2026-12-06</lastmod></url>
 </urlset>

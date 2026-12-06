@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZYNLEX vs agent-browser: tokens and time per bug with Claude Code</title>
+<meta name="description" content="Claude Code fixed eight blind-written bugs three times with ZYNLEX and with agent-browser, both headless. ZYNLEX used 215k tokens and 56 s per bug, agent-browser 571k and 170 s. Per-bug numbers, why, and when agent-browser is the better pick.">
+<link rel="canonical" href="https://webtools-dotcom.github.io/Zynlex/zynlex-vs-agent-browser.html">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#0b0b0a">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="ZYNLEX">
+<meta property="og:title" content="ZYNLEX vs agent-browser: the same bugs, 62% fewer tokens">
+<meta property="og:description" content="A blind, all-headless benchmark with Claude Code: the numbers, and when to use which.">
+<meta property="og:url" content="https://webtools-dotcom.github.io/Zynlex/zynlex-vs-agent-browser.html">
+<meta property="og:image" content="https://webtools-dotcom.github.io/Zynlex/assets/race-poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.png" alt="" width="22" height="22">ZYNLEX</a>
+    <nav>
+      <a class="opt" href="./#agents">AI agents</a>
+      <a class="opt" href="./#features">Features</a>
+      <a href="benchmark.html">Benchmark</a>
+      <a class="opt" href="./#faq">FAQ</a>
+      <a href="https://github.com/webtools-dotcom/Zynlex">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div class="eyebrow">Benchmark · browser tools for Claude Code</div>
+    <h1>ZYNLEX vs agent-browser</h1>
+    <p class="lede">agent-browser is a command-line browser the agent runs through its shell; ZYNLEX is an MCP server. We gave Claude Code the same eight bugs with each, three runs per bug, both headless. Both fixed 23 of 24. ZYNLEX used about a third of the tokens and a third of the time.</p>
+
+    <div class="nums">
+      <div class="num"><b>215k</b><span>tokens per bug with ZYNLEX</span></div>
+      <div class="num"><b>571k</b><span>tokens per bug with agent-browser</span></div>
+      <div class="num"><b>56 s</b><span>per bug, vs 170 s</span></div>
+      <div class="num"><b>$0.26</b><span>per bug, vs $0.37</span></div>
+    </div>
+    <p class="cap">Medians over 8 bugs × 3 runs, Claude Code (Sonnet), December 2026, bugs written after ZYNLEX was frozen. agent-browser 0.45.0, ZYNLEX 0.20.3 (<code>npx zynlex mcp</code>). <a href="benchmark.html">All tools and the method</a>.</p>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>Every bug</h2>
+      <p>Median input tokens, three runs each. Lower is better.</p>
+      <div class="scroll"><table>
+        <tr><th>Bug</th><th class="n">ZYNLEX</th><th class="n">agent-browser</th></tr>
+        <tr><td>search for “C++ Primer” finds nothing</td><td class="n win">219k</td><td class="n">575k</td></tr>
+        <tr><td>loans not sorted by due date</td><td class="n win">284k</td><td class="n">340k</td></tr>
+        <tr><td>cancelling the confirm still returns the book</td><td class="n win">199k</td><td class="n">705k</td></tr>
+        <tr><td>renewing moves the due date earlier</td><td class="n win">180k*</td><td class="n">471k*</td></tr>
+        <tr><td>paging hides two books</td><td class="n win">142k</td><td class="n">255k</td></tr>
+        <tr><td>Menu does nothing on a phone</td><td class="n win">157k</td><td class="n">510k</td></tr>
+        <tr><td>new loan missing until reload</td><td class="n win">397k</td><td class="n">722k</td></tr>
+        <tr><td>loan limit error never shown</td><td class="n win">250k</td><td class="n">767k</td></tr>
+        <tr><td><b>Median, all 24 runs</b></td><td class="n win"><b>215k</b></td><td class="n"><b>571k</b></td></tr>
+      </table></div>
+      <p class="cap">* 2 of 3 fixed, for both tools: the same misreading of the bug report, not a browser problem. In the November round (other bugs) agent-browser used 541k, ZYNLEX’s blind build 222k, both 24 of 24.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Why the gap</h2>
+      <p>With agent-browser, agents went a command at a time: open, snapshot, click by a ref from it, snapshot again, and again after the fix. A CLI also has to be learned in every fresh session: across the 24 runs agents ran its <code>--help</code> 25 times and its <code>skills</code> command 15 times before getting to work. That came to 13.5 commands and 20 turns per bug, and Claude Code re-sends its whole conversation on every turn.</p>
+      <p>With ZYNLEX the tools and their descriptions arrive with the MCP connection, and the agent writes one short script that opens the page, does every step and returns just what it needs to see. After the fix it runs the same script again: 3 browser calls, 9 turns.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Which one to use</h2>
+      <div class="two">
+        <div>
+          <b>ZYNLEX</b>
+          <ul>
+            <li>An agent fixing your own web app on localhost, where tokens, turns and time matter</li>
+            <li>Any MCP client: Claude Code, Cursor, OpenCode and others</li>
+            <li>Windows: the app, where you watch the agent, point at an element and take over</li>
+            <li>Any OS and CI: the same tools headless, <code>npx zynlex mcp</code></li>
+          </ul>
+        </div>
+        <div>
+          <b>agent-browser</b>
+          <ul>
+            <li>Your agent has a shell but no MCP support</li>
+            <li>The agent has to reach any website, not only localhost and origins you allow</li>
+            <li>You want to drive the browser yourself from scripts and the terminal too</li>
+          </ul>
+        </div>
+      </div>
+      <div class="scroll"><table>
+        <tr><th></th><th>ZYNLEX</th><th>agent-browser</th></tr>
+        <tr><td>What it is</td><td>An MCP server (<code>npx zynlex mcp</code>), and a Windows dev browser</td><td>A command-line tool the agent runs through its shell</td></tr>
+        <tr><td>Agents reach</td><td>localhost and origins you allow</td><td>Any site</td></tr>
+        <tr><td>Price</td><td>Free, Apache-2.0</td><td>Free, open source</td></tr>
+      </table></div>
+      <div class="cta">
+        <a class="btn primary" href="https://www.npmjs.com/package/zynlex">npx zynlex mcp</a>
+        <a class="btn" href="benchmark.html">The whole benchmark</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>ZYNLEX · Apache-2.0 · built with Tauri, React and Rust</span>
+    <span><a href="benchmark.html">Benchmark</a> · <a href="zynlex-vs-playwright-mcp.html">vs Playwright MCP</a> · <a href="zynlex-vs-chrome-devtools-mcp.html">vs Chrome DevTools MCP</a> · <a href="best-browser-mcp-for-claude-code.html">Best browser MCP for Claude Code</a> · no cookies, no analytics on this page</span>
+  </div>
+</footer>
+</body>
+</html>

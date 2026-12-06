@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The best browser MCP for Claude Code, measured</title>
+<meta name="description" content="Which browser tool should Claude Code use to check its work? We measured ZYNLEX, Playwright MCP, Chrome DevTools MCP, agent-browser and OpenCode Browse on the same bugs: tokens, turns, time and fixes. What each one is best at, and how to set it up.">
+<link rel="canonical" href="https://webtools-dotcom.github.io/Zynlex/best-browser-mcp-for-claude-code.html">
+<link rel="icon" type="image/png" href="favicon.png">
+<meta name="theme-color" content="#0b0b0a">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="ZYNLEX">
+<meta property="og:title" content="The best browser MCP for Claude Code, measured">
+<meta property="og:description" content="Five browser tools, the same bugs, Claude Code: tokens, turns, time, and what each is best at.">
+<meta property="og:url" content="https://webtools-dotcom.github.io/Zynlex/best-browser-mcp-for-claude-code.html">
+<meta property="og:image" content="https://webtools-dotcom.github.io/Zynlex/assets/race-poster.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/jetbrains-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/space-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="page.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    { "@type": "Question", "name": "What is the best browser MCP for Claude Code?",
+      "acceptedAnswer": { "@type": "Answer", "text": "For checking your own web app on localhost, ZYNLEX used the fewest tokens in our blind benchmark: 215k per bug against 571k to 626k for agent-browser, Playwright MCP and Chrome DevTools MCP, with 23 of 24 fixed. For reaching any website, use Playwright MCP; for performance traces, Chrome DevTools MCP; for an agent with a shell but no MCP, agent-browser." } },
+    { "@type": "Question", "name": "Why do browser MCPs use so many tokens?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Mostly turns, not page size. Claude Code re-sends its whole conversation on every turn, so an agent that takes one browser action per call pays for the whole context again each time. In our benchmark the tools needed 18.5 to 20 turns per bug when agents went step by step, and 9 with ZYNLEX's one-script calls." } },
+    { "@type": "Question", "name": "How do I add a browser to Claude Code?",
+      "acceptedAnswer": { "@type": "Answer", "text": "One command per tool. ZYNLEX: claude mcp add zynlex -- npx -y zynlex mcp. Playwright MCP: claude mcp add playwright -- npx @playwright/mcp@latest. Chrome DevTools MCP: claude mcp add chrome-devtools -- npx chrome-devtools-mcp@latest." } }
+  ]
+}
+</script>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.png" alt="" width="22" height="22">ZYNLEX</a>
+    <nav>
+      <a class="opt" href="./#agents">AI agents</a>
+      <a class="opt" href="./#features">Features</a>
+      <a href="benchmark.html">Benchmark</a>
+      <a class="opt" href="./#faq">FAQ</a>
+      <a href="https://github.com/webtools-dotcom/Zynlex">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div class="eyebrow">Guide · browser tools for Claude Code</div>
+    <h1>The best browser MCP for Claude Code, measured</h1>
+    <p class="lede">Claude Code can write a fix, but it needs a browser to see whether the fix works. There are several to choose from. We gave it the same bugs with each, measured what every run cost, and wrote down what each tool is best at. We make ZYNLEX, one of them, so every number links to the raw data.</p>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>The short answer</h2>
+      <div class="scroll"><table>
+        <tr><th>If you want…</th><th>Use</th></tr>
+        <tr><td>The fewest tokens and turns while an agent fixes your own web app</td><td><a href="./">ZYNLEX</a>, <code>npx zynlex mcp</code> (any OS, CI) or the Windows app</td></tr>
+        <tr><td>To watch the agent, point at the broken element and take over</td><td>ZYNLEX, the Windows app</td></tr>
+        <tr><td>The agent to reach any website, or Firefox and WebKit</td><td>Playwright MCP</td></tr>
+        <tr><td>Performance traces and their insights</td><td>Chrome DevTools MCP</td></tr>
+        <tr><td>A browser for an agent that has a shell but no MCP</td><td>agent-browser</td></tr>
+      </table></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>What each one cost</h2>
+      <p>December 2026: eight bugs written by an agent told nothing about any of the tools, three runs per bug, Claude Code with Sonnet, every tool headless on one laptop.</p>
+      <div class="scroll"><table>
+        <tr><th>Tool</th><th class="n">Tokens per bug</th><th class="n">Fixed</th><th class="n">Turns</th><th class="n">Time</th><th class="n">Cost</th></tr>
+        <tr><td>ZYNLEX</td><td class="n win">215k</td><td class="n">23 / 24</td><td class="n win">9</td><td class="n win">56 s</td><td class="n win">$0.26</td></tr>
+        <tr><td>agent-browser</td><td class="n">571k</td><td class="n">23 / 24</td><td class="n">20</td><td class="n">170 s</td><td class="n">$0.37</td></tr>
+        <tr><td>Playwright MCP</td><td class="n">600k</td><td class="n">24 / 24</td><td class="n">20</td><td class="n">72 s</td><td class="n">$0.41</td></tr>
+        <tr><td>Chrome DevTools MCP</td><td class="n">626k</td><td class="n">24 / 24</td><td class="n">18.5</td><td class="n">64 s</td><td class="n">$0.40</td></tr>
+      </table></div>
+      <p class="cap">Medians over 24 runs per tool. OpenCode Browse has no headless mode; in the November round (other bugs, run the same day) it used 290k per bug against Playwright MCP’s 511k. <a href="benchmark.html">Every round, per bug</a>.</p>
+      <p><b>What moves the number:</b> turns. Claude Code re-sends its whole conversation on every turn, so a tool where the agent takes one action per call costs more than one where it does a whole check in one call, even if each reply is short.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>Each tool</h2>
+
+      <p><b>ZYNLEX.</b> An MCP server whose main tool, <code>script</code>, runs a few lines of Playwright-style code: open the page, do the steps, return what the agent needs to see, with the failed requests and new errors added. Headless on any OS and in CI with <code>npx zynlex mcp</code>; on Windows also a dev browser where the agent works in the tabs you have open. Reaches localhost and origins you allow, nothing else. <a href="zynlex-vs-playwright-mcp.html">Compared with Playwright MCP</a>.</p>
+      <pre>claude mcp add zynlex -- npx -y zynlex mcp</pre>
+
+      <p><b>Playwright MCP.</b> Microsoft’s browser MCP. Snapshots of the page’s accessibility tree and an action per call; any site; Chromium, Firefox or WebKit. The safe default when the agent has to go anywhere on the web.</p>
+      <pre>claude mcp add playwright -- npx @playwright/mcp@latest</pre>
+
+      <p><b>Chrome DevTools MCP.</b> From Google’s Chrome DevTools team. Page snapshots and actions like Playwright MCP, plus performance traces, network and console from DevTools. Pick it for performance work. <a href="zynlex-vs-chrome-devtools-mcp.html">Compared with ZYNLEX</a>.</p>
+      <pre>claude mcp add chrome-devtools -- npx chrome-devtools-mcp@latest</pre>
+
+      <p><b>agent-browser.</b> A command-line browser the agent drives through its shell, a command at a time. Useful where an agent can run commands but has no MCP support. In our runs agents spent a few calls learning it each session, and it was the slowest. <a href="zynlex-vs-agent-browser.html">Compared with ZYNLEX</a>.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>How we measured, and the limits</h2>
+      <ul>
+        <li>Each run starts a fresh copy of a small web app with one planted bug. Headless Claude Code gets the bug report, file tools and exactly one browser tool. A separate grader checks the fix in a browser.</li>
+        <li>Our harness, our bugs, one machine, one model. We make ZYNLEX. That is why the harness and every result row are public: rerun it, or add your own tool.</li>
+      </ul>
+      <div class="cta">
+        <a class="btn primary" href="benchmark.html">The full benchmark</a>
+        <a class="btn" href="https://github.com/webtools-dotcom/Zynlex/tree/main/benchmark">Harness and data</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>ZYNLEX · Apache-2.0 · built with Tauri, React and Rust</span>
+    <span><a href="benchmark.html">Benchmark</a> · <a href="zynlex-vs-playwright-mcp.html">vs Playwright MCP</a> · <a href="zynlex-vs-chrome-devtools-mcp.html">vs Chrome DevTools MCP</a> · <a href="zynlex-vs-agent-browser.html">vs agent-browser</a> · no cookies, no analytics on this page</span>
+  </div>
+</footer>
+</body>
+</html>
