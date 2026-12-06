@@ -47,7 +47,7 @@ jobs:
 
       - name: Publish
         working-directory: headless
-        run: npm publish --access public --provenance
+        run: npm publish --access public --provenance --loglevel verbose
 
       # The official MCP Registry (registry.modelcontextprotocol.io) lists the
       # new version; it checks mcpName in the package just published. Signs in
