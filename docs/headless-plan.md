@@ -1,6 +1,6 @@
 # Plan: the ZYNLEX engine, headless, on any OS and in CI
 
-**Status:** approved direction (path B, 2026-12-02). Phases 0–4 done (merged in #96; `zynlex` on npm since 2026-12-02). Phase 5 next.
+**Status:** approved direction (path B, 2026-12-02). Phases 0–5 done (blind headless round published 2026-12-06). Phase 6 (launch) next.
 **Owner:** webtools-dotcom. This file is the single source of truth for the work;
 each phase ends by updating its checklist here.
 
@@ -193,9 +193,15 @@ Protocol, fixed before anything runs (2026-12-03):
 - **Published.** Raw rows and transcripts in `benchmark/results/`, the README table and
   the comparison page updated, a leaderboard section on the site. Rerun per release.
 
-- [ ] Owner OK for the spend (about US$30).
-- [ ] fixture5 + graders written blind, committed.
-- [ ] 96 runs, analysed, published.
+- [x] Owner OK for the spend (about US$30).
+- [x] fixture5 + graders written blind, committed.
+- [x] 96 runs, analysed, published.
+
+**Result (2026-12-06):** median tokens per bug ZYNLEX headless 215k, agent-browser 571k,
+Playwright MCP 600k, Chrome DevTools MCP 626k; cheapest on all 8; 3 browser calls and 9
+turns against 13–13.5 and 18.5–20; 56 s against 64–170 s. Fixed 23/24 (ZYNLEX,
+agent-browser), 24/24 (Playwright, DevTools); both misses the same misreading of `renew`.
+Round cost US$38.52. Rows: `benchmark/results/blind-headless-2026-12.jsonl`.
 
 ### Phase 6: launch
 
