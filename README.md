@@ -15,9 +15,9 @@ It costs the agent less than Playwright MCP, and it's a developer's browser in i
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)](https://github.com/webtools-dotcom/Zynlex/releases/latest)
 
-<a href="https://webtools-dotcom.github.io/Zynlex/assets/zynlex-race.mp4"><img src=".github/assets/agent.gif" alt="The same bug fixed twice by Claude Code, from real benchmark logs played at 2x: with ZYNLEX it takes 2 browser calls, 34 s and 170k tokens; with Playwright MCP the page keeps the old app.js after the fix and it takes 20 browser calls, 66 s and 598k tokens." width="880" /></a>
+<a href="https://webtools-dotcom.github.io/Zynlex/assets/zynlex-receipt.mp4"><img src=".github/assets/agent.gif" alt="The same bug fixed twice by Claude Code, printed as till receipts from real benchmark logs at 12x: with ZYNLEX 9 turns, 199,242 tokens, $0.24; with Playwright MCP 32 turns, 1,124,705 tokens, $0.74. Each Playwright MCP turn costs more than the last." width="880" /></a>
 
-<sub>The same bug, the same agent, two browsers: real benchmark logs, 2× speed · [Watch the full film with sound (77 s)](https://webtools-dotcom.github.io/Zynlex/assets/zynlex-race.mp4)</sub>
+<sub>The same bug, the same agent, two browser tools, as receipts: real benchmark logs, 12× speed · [Watch the full film with sound (68 s)](https://webtools-dotcom.github.io/Zynlex/assets/zynlex-receipt.mp4)</sub>
 
 ### [Download for Windows →](https://github.com/webtools-dotcom/Zynlex/releases/latest)
 

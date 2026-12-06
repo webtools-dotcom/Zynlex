@@ -1,12 +1,17 @@
 # Claude Code checks a pull request's UI in a real browser, and comments what it
 # found. Copy to .github/workflows/agent-pr-check.yml in your repo and adjust the
-# three marked lines (how your app starts, its URL, what to check).
+# marked lines (how your app starts, its URL, what to check).
 #
 # The browser is ZYNLEX headless (npx zynlex mcp): the agent reproduces and
 # checks in one `script` call per check, so it spends far fewer tokens than
 # stepping through a page one click per call.
 #
-# Needs: the secret ANTHROPIC_API_KEY. GitHub's ubuntu runners have Chrome.
+# Needs one secret, either:
+#   CLAUDE_CODE_OAUTH_TOKEN: a Claude Pro or Max plan, no API bill. Run
+#     `claude setup-token` once on your machine and save what it prints:
+#     gh secret set CLAUDE_CODE_OAUTH_TOKEN
+#   or ANTHROPIC_API_KEY: swap the line marked below.
+# GitHub's ubuntu runners have Chrome.
 name: Agent PR check
 
 on:
@@ -38,7 +43,10 @@ jobs:
 
       - uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # ▶ Or: anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Comment as github-actions with this job's own token (no GitHub App to install).
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           # ▶ What to check, and where the app runs.
           prompt: |
             This pull request's app is running at http://localhost:3000.

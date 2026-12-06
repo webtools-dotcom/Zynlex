@@ -40,8 +40,10 @@ Any other MCP client (stdio):
 [examples/agent-pr-check.yml](../examples/agent-pr-check.yml) is a GitHub Actions
 workflow where Claude Code (through `anthropics/claude-code-action`) starts your
 app, checks the screens a pull request changed, including a phone-size view, and
-comments what it found. Copy it to `.github/workflows/`, add the secret
-`ANTHROPIC_API_KEY`, and change the three marked lines. GitHub's ubuntu runners
+comments what it found. Copy it to `.github/workflows/`, add one secret, and change the marked lines.
+With a Claude Pro or Max plan there is no API bill: run `claude setup-token`
+once and save what it prints as `CLAUDE_CODE_OAUTH_TOKEN`
+(`gh secret set CLAUDE_CODE_OAUTH_TOKEN`). An `ANTHROPIC_API_KEY` works too. GitHub's ubuntu runners
 come with Chrome.
 
 ## Options
