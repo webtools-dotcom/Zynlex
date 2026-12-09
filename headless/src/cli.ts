@@ -16,8 +16,9 @@ Usage:
 
 Options:
   --headed                 Show the browser window (default: headless).
-  --allow <origin>         Also let the agent use this origin, e.g. https://staging.example.com
-                           (repeatable). Loopback (localhost, 127.0.0.1, *.localhost) is always allowed.
+  --allow <origin>         Limit the agent to this origin plus loopback (localhost, 127.0.0.1,
+                           *.localhost), e.g. https://staging.example.com (repeatable).
+                           Default: the agent may open any site.
   --browser <path>         Chrome, Edge or Chromium to launch (default: found on this machine,
                            or $ZYNLEX_BROWSER).
   --cdp <url>              Attach to a browser started with --remote-debugging-port

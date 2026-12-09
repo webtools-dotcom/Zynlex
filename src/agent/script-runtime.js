@@ -298,6 +298,19 @@ class Locator {
     await __act("select", this, String(val));
     return [String(val)];
   }
+  async setInputFiles(files) {
+    const list = Array.isArray(files) ? files : [files];
+    if (list.some((f) => typeof f !== "string")) {
+      throw new Error("setInputFiles takes file paths here, not { name, buffer } objects. Write the file to disk and pass its absolute path.");
+    }
+    __op("act", { action: "upload", selector: this._sel, nth: this._nth, files: list });
+    __did(`uploaded to ${__target(this)}`);
+  }
+  async dragTo(target) {
+    const r = __op("act", { action: "drag", selector: this._sel, nth: this._nth, to: target._sel, toNth: target._nth });
+    __did(`dragged ${__target(this)} to ${__target(target)}`);
+    await __dialogs(r);
+  }
   async focus() {
     await __read(this, "(el) => { el.focus(); }");
   }
@@ -443,6 +456,8 @@ function __scope(prefix) {
     check: (sel) => L(sel).check(),
     uncheck: (sel) => L(sel).uncheck(),
     selectOption: (sel, v) => L(sel).selectOption(v),
+    setInputFiles: (sel, f) => L(sel).setInputFiles(f),
+    dragAndDrop: (from, to) => L(from).dragTo(L(to)),
     focus: (sel) => L(sel).focus(),
     textContent: (sel) => L(sel).textContent(),
     innerText: (sel) => L(sel).innerText(),
@@ -480,6 +495,20 @@ function __frame(prefix, info = {}) {
       return inFrame("document.documentElement.outerHTML");
     },
   });
+}
+
+const __routes = [];
+const __unroute = (r) => {
+  __routes.splice(__routes.indexOf(r), 1);
+  try {
+    __call("mock", __withTab({ action: "remove", id: r.id }));
+  } catch {}
+};
+
+async function __mouse(kind, args) {
+  const r = __op("mouse", Object.assign({ kind }, args));
+  __did(kind === "move" ? "moved the mouse" : `mouse ${kind}`);
+  await __dialogs(r);
 }
 
 const page = Object.assign(__scope(""), {
@@ -554,6 +583,106 @@ const page = Object.assign(__scope(""), {
   },
   async waitForFunction(fn, arg, o = {}) {
     return __poll(() => __op("eval", { expression: __fnExpr(fn, arg) }).value, o.timeout, "the function");
+  },
+  /** Raw mouse input at page coordinates (CSS pixels from the viewport's top left). */
+  mouse: {
+    async move(x, y, o = {}) {
+      await __mouse("move", { x, y, steps: o.steps });
+    },
+    async down(o = {}) {
+      await __mouse("down", { button: o.button });
+    },
+    async up(o = {}) {
+      await __mouse("up", { button: o.button });
+    },
+    async click(x, y, o = {}) {
+      await __mouse("click", { x, y, button: o.button, clickCount: o.clickCount });
+    },
+    async dblclick(x, y, o = {}) {
+      await __mouse("click", { x, y, button: o.button, clickCount: 2 });
+    },
+    async wheel(deltaX, deltaY) {
+      await __mouse("wheel", { deltaX, deltaY });
+    },
+  },
+  async waitForEvent(event, o = {}) {
+    const opts = typeof o === "function" ? { predicate: o } : o;
+    const test = opts.predicate ?? (() => true);
+    if (event === "response") return __waitNet(test, opts, "a response");
+    if (event === "request") {
+      return __waitNet((r) => test(r.request()), opts, "a request").then((r) => r.request());
+    }
+    if (event === "load" || event === "domcontentloaded") return page.waitForLoadState();
+    if (event === "dialog") {
+      throw new Error("waitForEvent('dialog') isn't supported: use page.once('dialog', d => d.accept()) before the action.");
+    }
+    throw new Error(`waitForEvent('${event}') isn't supported in script. For a popup or a download, read the link's href and page.goto it, or check the request with waitForResponse.`);
+  },
+  /**
+   * Becomes a mock rule (the same as the mock tool's, shown in the developer's
+   * panel) that lasts until the script ends. The handler runs once, now, to
+   * learn its answer, so it can't depend on a request's body or headers; a
+   * handler that reads request().method() runs once per method.
+   */
+  async route(url, handler) {
+    if (url instanceof RegExp || typeof url === "function") {
+      throw new Error("route takes a URL glob here (like '**/api/orders'), not a RegExp or function.");
+    }
+    let p = String(url).replace(/\*\*/g, "*");
+    if (p.startsWith("/")) p = `*${p}`;
+    const answer = async (method) => {
+      let out = null;
+      let readMethod = false;
+      const request = {
+        url: () => String(url),
+        method: () => {
+          readMethod = true;
+          return method ?? "GET";
+        },
+        headers: () => ({}),
+        postData: () => null,
+        resourceType: () => "fetch",
+      };
+      const route = {
+        request: () => request,
+        async fulfill(f = {}) {
+          const json = f.json !== undefined;
+          out = {
+            status: f.status ?? 200,
+            body: json ? JSON.stringify(f.json) : f.body == null ? "" : String(f.body),
+            contentType: f.contentType ?? (json ? "application/json" : (f.headers ?? {})["content-type"]),
+          };
+        },
+        async abort() {
+          throw new Error("route.abort() isn't supported: fulfill with a status like 503 instead.");
+        },
+        async continue() {},
+        async fallback() {},
+      };
+      await handler(route, request);
+      return { out, readMethod };
+    };
+    const add = (out, method) => {
+      const text = __call("mock", __withTab(Object.assign({ action: "add", url: p, method }, out)));
+      const id = /mock (\w+)/.exec(text);
+      if (id) __routes.push({ url: String(url), id: id[1] });
+    };
+    const first = await answer();
+    if (!first.readMethod) {
+      if (first.out) add(first.out);
+    } else {
+      for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+        const a = m === "GET" ? first : await answer(m);
+        if (a.out) add(a.out, m);
+      }
+    }
+    __did(`routed ${p}`);
+  },
+  async unroute(url) {
+    for (const r of __routes.filter((r) => r.url === String(url))) __unroute(r);
+  },
+  async unrouteAll() {
+    for (const r of __routes.slice()) __unroute(r);
   },
   keyboard: {
     press: (key) => __act("press", null, key),
@@ -648,6 +777,8 @@ function __report(err, value) {
   }
   // A size the script set comes off when it ends, so the next run (or the
   // developer) doesn't find the tab still at phone size.
+  // Routes last as long as the script, as they do for a Playwright page.
+  for (const r of __routes.slice()) __unroute(r);
   if (__sized) {
     try {
       __call("page", __withTab({ op: "unsize" }));

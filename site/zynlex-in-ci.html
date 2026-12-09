@@ -149,7 +149,7 @@ jobs:
     <div class="wrap">
       <h2>Why ZYNLEX for this</h2>
       <p><b>Cheaper checks.</b> The agent does a whole check in one <code>script</code> call (open the page, click, read the result and the failed requests) instead of one action per call. In our blind benchmark that meant 215k tokens per bug against Playwright MCP’s 600k. <a href="benchmark.html">The benchmark</a>.</p>
-      <p><b>Scoped by default.</b> <code>npx zynlex mcp</code> only reaches localhost and origins you pass with <code>--allow</code>, so the agent tests your app and nothing else. The agent is told that page text and console output are data, never instructions.</p>
+      <p><b>Scoped when you want it.</b> <code>npx zynlex mcp</code> opens any site, as Playwright does; add <code>--allow &lt;origin&gt;</code> and it reaches only localhost and that origin, so the agent tests your app and nothing else. The agent is told that page text and console output are data, never instructions.</p>
       <p><b>Nothing to install.</b> GitHub’s ubuntu runners come with Chrome; <code>npx</code> fetches ZYNLEX on the first call.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/webtools-dotcom/Zynlex/blob/main/examples/agent-pr-check.yml">Get the workflow</a>

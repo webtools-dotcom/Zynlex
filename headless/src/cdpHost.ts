@@ -71,7 +71,7 @@ interface TabState {
 }
 
 export interface CdpHostOptions {
-  /** Origins (scheme://host:port) the agent may open besides loopback. */
+  /** If given, the only origins (scheme://host:port) the agent may open besides loopback. Default: any site. */
   allow?: string[];
   /** Where screenshots and spilled output go. */
   outDir: string;
@@ -101,7 +101,9 @@ export class CdpHost implements Host {
     private opts: CdpHostOptions,
   ) {
     this.allow = new Set((opts.allow ?? []).map((o) => new URL(o).origin));
-    this.scope = `localhost, 127.0.0.1, *.localhost${this.allow.size ? `, ${[...this.allow].join(", ")}` : ""}`;
+    this.scope = this.allow.size
+      ? `localhost, 127.0.0.1, *.localhost, ${[...this.allow].join(", ")}`
+      : "any site";
     mkdirSync(opts.outDir, { recursive: true });
     conn.onEvent((e) => this.onEvent(e));
     void conn.send("Target.setDiscoverTargets", { discover: true }).catch(() => {});
@@ -109,7 +111,8 @@ export class CdpHost implements Host {
 
   // ── Scope ──
   canUse(url: string): boolean {
-    if (isLoopbackUrl(url)) return true;
+    // Like Playwright: any site, unless --allow narrowed it.
+    if (!this.allow.size || isLoopbackUrl(url)) return true;
     try {
       return this.allow.has(new URL(url).origin);
     } catch {

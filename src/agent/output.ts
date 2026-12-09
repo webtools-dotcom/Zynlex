@@ -47,8 +47,8 @@ export function clipRect(quads: number[][], scroll: { x: number; y: number }): C
   return { x, y, width: right - x, height: bottom - y };
 }
 
-/** `C:\…`, `C:/…` or a `\\server\share\…` path. */
-const ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|\\\\[^\\])/;
+/** `C:\…`, `C:/…`, a `\\server\share\…` path, or `/home/…` (headless on macOS and Linux). */
+const ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|\\\\[^\\]|\/(?!\/))/;
 
 /** The files an upload names, as absolute paths on this machine; throws saying what's wrong. */
 export function uploadPaths(arg: unknown): string[] {

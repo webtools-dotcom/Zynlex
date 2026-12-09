@@ -2,13 +2,14 @@
  * The real engine (src/agent/engine.ts) on real headless Chrome through
  * CdpHost: the tools an agent calls, against a small app.
  */
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runTool, setHost } from "@/agent/engine";
 import { type Connection, launch } from "../src/browser";
 import { CdpHost } from "../src/cdpHost";
+import { runScript } from "../src/sandbox";
 import { startFixture } from "./fixture";
 
 let conn: Connection;
@@ -50,8 +51,16 @@ describe("headless engine", () => {
     expect(tabs).toContain("(opened by you)");
   });
 
-  it("refuses sites outside its scope", async () => {
-    await expect(runTool("open", { url: "https://example.com/" })).rejects.toThrow(/scope/);
+  it("opens any site by default; --allow narrows it to those origins and loopback", () => {
+    const fake = { onEvent() {}, send: async () => ({}) } as unknown as Connection;
+    const outDir = mkdtempSync(join(tmpdir(), "zynlex-test-"));
+    const open = new CdpHost(fake, { outDir });
+    expect(open.canUse("https://example.com/")).toBe(true);
+    expect(open.scope).toBe("any site");
+    const narrow = new CdpHost(fake, { outDir, allow: ["https://staging.example.com"] });
+    expect(narrow.canUse("https://example.com/")).toBe(false);
+    expect(narrow.canUse("https://staging.example.com/a")).toBe(true);
+    expect(narrow.canUse("http://localhost:5173/")).toBe(true);
   });
 
   it("snapshots with refs, acts on them, and reports what it caused", async () => {
@@ -112,6 +121,35 @@ describe("headless engine", () => {
     expect(writes.list.some((w: { method: string }) => w.method === "POST")).toBe(true);
     const problems = JSON.parse(await runTool("page", { op: "problems" }));
     expect(problems.lines.join("\n")).toMatch(/POST 404/);
+  });
+
+  it("runs a script with upload, drag, mouse and route", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "zynlex-up-")), "photo.png");
+    writeFileSync(file, "x");
+    const [ok, text] = await runScript(
+      `await page.route('**/api/orders', r => r.fulfill({ status: 200, json: [1, 2, 3] }));
+       await page.goto(${JSON.stringify(app.url)});
+       const orders = await page.textContent('#orders');
+       await page.setInputFiles('#file', ${JSON.stringify(file)});
+       const upload = await page.textContent('#drop');
+       await page.locator('#src').dragTo(page.locator('#dst'));
+       const drag = await page.textContent('#drop');
+       await page.mouse.click(5, 5);
+       return { orders, upload, drag, clicked: await page.textContent('#clicked') };`,
+      "",
+      (tool, args) =>
+        runTool(tool, args).then(
+          (t): [boolean, string] => [true, t],
+          (e): [boolean, string] => [false, e instanceof Error ? e.message : String(e)],
+        ),
+    );
+    expect(ok, text).toBe(true);
+    expect(text).toContain('"orders":"3 orders"');
+    expect(text).toContain('"upload":"file photo.png"');
+    expect(text).toContain('"drag":"Card dropped"');
+    expect(text).toContain('"clicked":"5,5"');
+    // The route ended with the script.
+    expect(await runTool("mock", { action: "list" })).toMatch(/No mocks/);
   });
 
   it("emulates a phone and takes a screenshot", async () => {

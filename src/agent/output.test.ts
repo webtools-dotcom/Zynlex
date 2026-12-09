@@ -93,6 +93,6 @@ describe("uploadPaths", () => {
     expect(() => uploadPaths([42])).toThrow("upload needs files");
     expect(() => uploadPaths(["a.png"])).toThrow('"a.png" isn\'t an absolute path');
     expect(() => uploadPaths(["..\\a.png"])).toThrow("isn't an absolute path");
-    expect(() => uploadPaths(["/home/me/a.png"])).toThrow("isn't an absolute path");
+    expect(uploadPaths(["/home/me/a.png"])).toEqual(["/home/me/a.png"]);
   });
 });

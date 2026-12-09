@@ -57,7 +57,8 @@ responses or headers, no proxy), `viewport` (phones, with touch), `screenshot`,
 ```
 zynlex mcp [options]
   --headed              Show the browser window.
-  --allow <origin>      Also allow this origin (repeatable). Loopback is always allowed.
+  --allow <origin>      Limit the agent to this origin plus localhost (repeatable).
+                        Default: any site.
   --browser <path>      The browser to launch (default: found on this machine, or $ZYNLEX_BROWSER).
   --cdp <url>           Attach to a browser started with --remote-debugging-port.
   --out <dir>           Where screenshots and long output go.
