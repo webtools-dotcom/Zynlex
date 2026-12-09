@@ -36,10 +36,10 @@ once per call pays for its context ~20 times. ZYNLEX's main tool takes a short
 Playwright-style script (open, do the steps, return what you need to see), so a
 repro is one call and checking the fix is the same call again.
 
-Where the others are better: Playwright MCP reaches any site and does
-Firefox/WebKit; Chrome DevTools MCP has performance traces; agent-browser works
-for agents with a shell but no MCP. ZYNLEX only reaches localhost and origins
-you allow.
+Where the others are better: Playwright MCP does Firefox and WebKit (ZYNLEX is
+Chromium only); Chrome DevTools MCP has performance traces; agent-browser works
+for agents with a shell but no MCP. Like Playwright MCP, ZYNLEX opens any site;
+`--allow <origin>` keeps it to localhost plus that origin.
 
 Per-bug table and method: <benchmark link>. Data: <data link>.
 
@@ -47,7 +47,7 @@ Per-bug table and method: <benchmark link>. Data: <data link>.
 
 ## Day 1: X
 
-**Post 1** (attach the film once it's made, otherwise the benchmark screenshot):
+**Post 1** (attach the receipt film, `site/assets/zynlex-receipt.mp4`, as a video, not a link):
 
 Same 8 bugs. Claude Code. 4 browser MCPs, all headless, blind.
 
@@ -98,6 +98,8 @@ Numbers and harness: <benchmark link>
 
 ## Day 3: LinkedIn
 
+(Attach the receipt film, `site/assets/zynlex-receipt.mp4`.)
+
 I spent the last month measuring something I built against the tools everyone
 already uses.
 
@@ -119,7 +121,9 @@ Everything is public, including the runs that didn't go my way: <data link>
 
 ---
 
-## Day 4: dev.to (outline; write it long)
+## Day 4: dev.to
+
+The full article is in [devto-article.md](devto-article.md). The outline it follows:
 
 **Title:** How we benchmarked browser tools for AI agents blind (and what we got wrong first)
 
