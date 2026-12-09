@@ -1,6 +1,6 @@
 {
   "name": "zynlex",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "ZYNLEX's browser tools for AI coding agents, headless on any OS: one MCP server, a whole check in one script call.",
   "license": "Apache-2.0",
   "repository": {

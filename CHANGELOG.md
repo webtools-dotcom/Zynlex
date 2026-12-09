@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-09
+
 ### Added
 
 - Agent `script`: `setInputFiles`, `locator.dragTo` / `page.dragAndDrop`, `page.mouse` (move, down, up, click, dblclick, wheel), `page.route(glob, handler)` with `route.fulfill` (a mock rule that lasts until the script ends, shown in the Mocks panel), `unroute`, and `waitForEvent` for `request`, `response` and `load`. Scripts that used these failed with "not a function" and cost the agent a turn.
@@ -659,7 +661,8 @@ other people could install.
 - The network log captures fetch and XHR, not images, fonts or stylesheets.
 - JWT signatures are decoded, never verified.
 
-[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.22.0
 [0.21.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.21.0
 [0.20.3]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.3
 [0.20.2]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.2
