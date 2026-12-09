@@ -190,7 +190,7 @@ The same tools, with the same replies, on a headless Chromium of their own: the 
 claude mcp add zynlex -- npx -y zynlex mcp
 ```
 
-It's what ran in the blind round above; on three earlier bugs it used the same tokens as the app (126k, 154k, 130k against 129k, 152k, 130k). What it doesn't have is the app's window: no pointing, recording or taking over (`--headed` lets you watch). `--allow <origin>` lets it reach a staging site. Details: [docs/headless.md](docs/headless.md).
+It's what ran in the blind round above; on three earlier bugs it used the same tokens as the app (126k, 154k, 130k against 129k, 152k, 130k). What it doesn't have is the app's window: no pointing, recording or taking over (`--headed` lets you watch). It opens any site, as Playwright does; `--allow <origin>` limits it to localhost plus that origin. Details: [docs/headless.md](docs/headless.md).
 
 ## It's a developer's browser first
 

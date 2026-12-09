@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Agent `script`: `setInputFiles`, `locator.dragTo` / `page.dragAndDrop`, `page.mouse` (move, down, up, click, dblclick, wheel), `page.route(glob, handler)` with `route.fulfill` (a mock rule that lasts until the script ends, shown in the Mocks panel), `unroute`, and `waitForEvent` for `request`, `response` and `load`. Scripts that used these failed with "not a function" and cost the agent a turn.
+
+### Changed
+
+- Headless (`npx zynlex mcp`): the agent can open any site, as with Playwright MCP. `--allow <origin>` now limits it to localhost plus the origins you pass, instead of adding to localhost. The desktop app's scope is unchanged.
+- Uploads take macOS and Linux paths (`/home/me/photo.png`), so `upload` works headless on every OS.
+
 ### Fixed
 
 - Agent `script`: `page.removeAllListeners('dialog')` and `page.addListener` work, as in Playwright; a script that swapped its dialog handler this way failed with "not a function".

@@ -2200,7 +2200,21 @@ async function findRef(tab: Tab, sel: string, nth: number | null): Promise<numbe
   throw new Error(findError(sel, why) + (why.startsWith("none") ? await pageHint(tab.id) : ""));
 }
 
-const PAGE_ACTIONS = ["click", "hover", "type", "insert", "select", "press", "back", "forward"];
+const PAGE_ACTIONS = [
+  "click",
+  "hover",
+  "type",
+  "insert",
+  "select",
+  "press",
+  "back",
+  "forward",
+  "drag",
+  "upload",
+];
+/** page.mouse's pointer, per tab: where it is and which buttons are down. */
+const mice = new Map<string, { x: number; y: number; buttons: number }>();
+const BUTTONS: Record<string, number> = { left: 1, right: 2, middle: 4 };
 /** Actions that need no element. */
 const PAGE_NO_TARGET = ["press", "insert", "back", "forward"];
 
@@ -2259,9 +2273,63 @@ async function pageTool(args: Args): Promise<string> {
           if (delay) await sleep(delay);
         }
       } else {
-        const step = { action, text, ref, to: null, files: [] };
+        const to =
+          action === "drag"
+            ? await findRef(
+                tab,
+                parseSelector(args.to),
+                typeof args.toNth === "number" ? args.toNth : null,
+              )
+            : null;
+        const files = action === "upload" ? uploadPaths(args.files) : [];
+        const step = { action, text, ref, to, files };
         await doStep(tab, step, () => (sel ? JSON.stringify(sel) : ""));
       }
+      if (!dialogs.has(tab.id)) await settle(tab.id);
+      return out({ dialog: dialogNow() });
+    }
+    case "mouse": {
+      // page.mouse: raw input at viewport coordinates, as Playwright sends it.
+      if (dialogs.has(tab.id)) throw new Error(dialogNote(tab.id) ?? "A dialog is open.");
+      await showTab(tab);
+      const m = mice.get(tab.id) ?? { x: 0, y: 0, buttons: 0 };
+      mice.set(tab.id, m);
+      const button = typeof args.button === "string" ? args.button : "left";
+      const bit = BUTTONS[button] ?? 1;
+      const at = () => ({ x: m.x, y: m.y, buttons: m.buttons });
+      const events: Record<string, unknown>[] = [];
+      const num = (v: unknown, d: number) => (Number.isFinite(Number(v)) ? Number(v) : d);
+      if (args.kind === "move" || args.kind === "click") {
+        const to = { x: num(args.x, m.x), y: num(args.y, m.y) };
+        const steps = Math.min(Math.max(Math.round(num(args.steps, 1)), 1), 50);
+        for (const p of dragPath(m, to, steps)) {
+          Object.assign(m, p);
+          events.push({ type: "mouseMoved", ...at(), ...(m.buttons ? { button } : {}) });
+        }
+      }
+      if (args.kind === "click") {
+        const count = Math.min(Math.max(Math.round(num(args.clickCount, 1)), 1), 3);
+        for (let c = 1; c <= count; c++) {
+          events.push({ type: "mousePressed", ...at(), buttons: m.buttons | bit, button, clickCount: c });
+          events.push({ type: "mouseReleased", ...at(), button, clickCount: c });
+        }
+      } else if (args.kind === "down") {
+        m.buttons |= bit;
+        events.push({ type: "mousePressed", ...at(), button, clickCount: 1 });
+      } else if (args.kind === "up") {
+        m.buttons &= ~bit;
+        events.push({ type: "mouseReleased", ...at(), button, clickCount: 1 });
+      } else if (args.kind === "wheel") {
+        events.push({
+          type: "mouseWheel",
+          ...at(),
+          deltaX: num(args.deltaX, 0),
+          deltaY: num(args.deltaY, 0),
+        });
+      } else if (args.kind !== "move") {
+        throw new Error(`Unknown mouse action "${String(args.kind)}".`);
+      }
+      await sendInput(tab.id, "Input.dispatchMouseEvent", events);
       if (!dialogs.has(tab.id)) await settle(tab.id);
       return out({ dialog: dialogNow() });
     }

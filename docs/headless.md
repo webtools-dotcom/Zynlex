@@ -13,7 +13,7 @@ point, record or take over (use `--headed` to at least watch).
 | CI | no | yes |
 | `script`, `snapshot`, `act`, `check`, `errors`, `network`, `mock`, `viewport`, `screenshot`, `eval`, `wait_for`, `tabs`, `open` | ✅ | ✅ |
 | Flag an element, record steps, pause and take over | ✅ | ❌ |
-| What it can reach | localhost + staging you tick | localhost + origins you pass with `--allow` |
+| What it can reach | localhost + staging you tick | any site (or localhost + origins you pass with `--allow`) |
 
 ## Set up
 
@@ -51,8 +51,8 @@ come with Chrome.
 ```
 zynlex mcp [options]
   --headed              Show the browser window.
-  --allow <origin>      Also allow this origin (repeatable), e.g. https://staging.example.com.
-                        localhost, 127.0.0.1 and *.localhost are always allowed.
+  --allow <origin>      Limit the agent to this origin plus localhost (repeatable),
+                        e.g. https://staging.example.com. Default: any site.
   --browser <path>      The browser to launch (default: found on this machine, or $ZYNLEX_BROWSER).
   --cdp <url>           Attach to a browser started with --remote-debugging-port instead.
   --out <dir>           Where screenshots and long output go (default: a temp folder).

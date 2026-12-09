@@ -14,6 +14,9 @@ const PAGE = `<!doctype html><meta name="viewport" content="width=device-width">
 <button id="boom">Boom</button>
 <p id="orders">loading</p>
 <p id="status" role="status"></p>
+<input type="file" id="file" aria-label="Photo">
+<div id="src" style="width:40px;height:40px">Card</div><div id="dst" style="width:40px;height:40px">Bin</div>
+<p id="drop"></p><p id="clicked"></p>
 <script>
 const $ = (s) => document.querySelector(s);
 $('#post').onclick = async () => {
@@ -23,6 +26,11 @@ $('#post').onclick = async () => {
 };
 $('#del').onclick = () => { if (confirm('Delete it?')) $('#status').textContent = 'Deleted'; };
 $('#boom').onclick = () => { null.x; };
+$('#file').onchange = () => { $('#drop').textContent = 'file ' + $('#file').files[0].name; };
+let held = '';
+$('#src').onmousedown = () => { held = 'Card'; };
+$('#dst').onmouseup = () => { if (held) $('#drop').textContent = held + ' dropped'; held = ''; };
+document.addEventListener('click', (e) => { $('#clicked').textContent = e.clientX + ',' + e.clientY; });
 fetch('/api/orders').then(r => r.ok ? r.json() : Promise.reject(r.status))
   .then(o => $('#orders').textContent = o.length + ' orders', s => $('#orders').textContent = 'error ' + s);
 </script>`;
