@@ -74,7 +74,7 @@ Each with real numbers from the blind round, the per-bug table, and the honest
 - [x] `zynlex-in-ci.html`: the GitHub Action example, end to end (tested 2026-12-06 on a private test repo with a Claude plan token).
 - [x] Sitemap, internal links. [ ] Search Console request for each (owner).
 
-### E. Launch week (owner posts; drafts in [launch-drafts.md](launch-drafts.md))
+### E. Launch week (owner posts)
 
 | Day | Where | What |
 |---|---|---|
