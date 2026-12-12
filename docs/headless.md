@@ -58,9 +58,29 @@ zynlex mcp [options]
   --out <dir>           Where screenshots and long output go (default: a temp folder).
 ```
 
-The browser starts on the agent's first call, with a throwaway profile, and is
-driven over `--remote-debugging-pipe`: no debugging port is opened, so no
-other process on the machine can drive it. It closes when the agent does.
+By default, the browser starts on the agent's first call with a throwaway
+profile. It uses `--remote-debugging-pipe`, so there is no listening debugging
+port. It closes when the agent does.
+
+### Attach to a browser with a prepared profile
+
+Pass `--cdp` with an HTTP discovery address such as `http://127.0.0.1:9222`, or
+with the browser-level `ws://` or `wss://` URL for an already running Chromium
+browser. For an authenticated hosted address, pass the URL as a secret.
+
+```bash
+npx -y zynlex mcp --cdp "$BROWSER_CDP_URL"
+```
+
+In the MCP client, call `open` with the app URL and then use `tabs` to find the
+new tab. The attachment uses the browser's default profile, so same-origin
+storage in that profile is available in the new tab. Tabs that were already
+open before attachment stay outside the MCP tab list. Closing the MCP client
+disconnects the attachment and leaves the browser running.
+
+The browser must be able to reach the app URL. With hosted Chromium,
+`localhost` refers to the browser machine. Use a reachable test deployment
+for that workflow.
 
 ## How it works
 

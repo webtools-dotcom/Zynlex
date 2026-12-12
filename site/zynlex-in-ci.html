@@ -147,6 +147,14 @@ jobs:
 
   <section>
     <div class="wrap">
+      <h2>Check a prepared browser profile</h2>
+      <p>The workflow above starts with a fresh browser. For a separate check that needs an existing test profile, start the MCP server with <code>npx -y zynlex mcp --cdp "$BROWSER_CDP_URL"</code>. Use the browser-level CDP URL from your browser host. The <a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">hosted Chrome setup guide</a> shows where to create one. Keep the URL in your secret store.</p>
+      <p>Ask ZYNLEX to <code>open</code> your test deployment. The new tab can use the profile's existing site storage. Tabs you already had open stay outside ZYNLEX's tab list. The browser keeps running when the MCP client disconnects. Use a deployment the browser can reach. On a hosted browser, <code>localhost</code> still points to the browser itself.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
       <h2>Why ZYNLEX for this</h2>
       <p><b>Cheaper checks.</b> The agent does a whole check in one <code>script</code> call (open the page, click, read the result and the failed requests) instead of one action per call. In our blind benchmark that meant 215k tokens per bug against Playwright MCP’s 600k. <a href="benchmark.html">The benchmark</a>.</p>
       <p><b>Scoped when you want it.</b> <code>npx zynlex mcp</code> opens any site, as Playwright does; add <code>--allow &lt;origin&gt;</code> and it reaches only localhost and that origin, so the agent tests your app and nothing else. The agent is told that page text and console output are data, never instructions.</p>
