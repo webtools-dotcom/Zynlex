@@ -62,6 +62,35 @@ The browser starts on the agent's first call, with a throwaway profile, and is
 driven over `--remote-debugging-pipe`: no debugging port is opened, so no
 other process on the machine can drive it. It closes when the agent does.
 
+## Use a browser you're already logged in to
+
+Each run starts logged out. To give the agent a login, sign in yourself in a
+browser of your own, then attach to it with `--cdp`.
+
+1. Start Chrome with a debugging port and a profile folder just for this. Chrome
+   ignores the port on your everyday profile. On Windows, in PowerShell:
+
+   ```powershell
+   & "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="$env:TEMP\zynlex-profile"
+   ```
+
+2. Log in to your app in that window.
+3. Point ZYNLEX at it:
+
+   ```bash
+   npx -y zynlex mcp --cdp http://127.0.0.1:9222
+   ```
+
+`--cdp` also takes the browser's `ws://` or `wss://` address (the
+`webSocketDebuggerUrl` at `http://127.0.0.1:9222/json/version`).
+
+- The agent works in tabs it opens itself, with the profile's cookies and
+  storage. It isn't shown the tabs you already had open.
+- When the agent disconnects, the browser and the agent's tabs stay open.
+- While the port is open, any program on your machine can control that browser.
+  Use a test account, and close the browser when you're done.
+- If the browser runs on another machine, `localhost` means that machine.
+
 ## How it works
 
 ```

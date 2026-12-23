@@ -68,6 +68,9 @@ The browser starts on the agent's first call with a throwaway profile, driven
 over a private pipe (no debugging port). Page text reaches the agent marked as
 data, never as instructions.
 
+To test behind a login, sign in in a browser of your own and attach to it with
+`--cdp`: [how to](https://github.com/webtools-dotcom/Zynlex/blob/main/docs/headless.md#use-a-browser-youre-already-logged-in-to).
+
 ## On Windows: the app
 
 [ZYNLEX](https://github.com/webtools-dotcom/Zynlex) is also a developer browser
