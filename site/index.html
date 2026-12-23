@@ -32,7 +32,7 @@
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Windows 10, Windows 11",
   "softwareVersion": "0.20.1",
-  "fileSize": "4MB",
+  "fileSize": "5MB",
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
   "url": "https://webtools-dotcom.github.io/Zynlex/",
   "downloadUrl": "https://github.com/webtools-dotcom/Zynlex/releases/latest",
@@ -52,7 +52,7 @@
     { "@type": "Question", "name": "Do I need a proxy or certificate to mock API responses in ZYNLEX?",
       "acceptedAnswer": { "@type": "Answer", "text": "No. Mocks are answered inside the browser before the request reaches the network, so there is nothing to install or trust. It only mocks requests made by pages open in ZYNLEX." } },
     { "@type": "Question", "name": "Is ZYNLEX built on Electron?",
-      "acceptedAnswer": { "@type": "Answer", "text": "No. It is built with Tauri and Rust and uses the WebView2 runtime that ships with Windows, which is why the installer is about 4 MB." } },
+      "acceptedAnswer": { "@type": "Answer", "text": "No. It is built with Tauri and Rust and uses the WebView2 runtime that ships with Windows, which is why the installer is about 5 MB." } },
     { "@type": "Question", "name": "Can AI coding agents use ZYNLEX?",
       "acceptedAnswer": { "@type": "Answer", "text": "Yes. ZYNLEX has an MCP server, so Claude Code, Codex, Cursor and other MCP clients can open, read and test your localhost app in the ZYNLEX window you have open. Connect Claude Code with: claude mcp add zynlex zynlex-mcp. Agents only reach localhost and staging environments you allow, never production." } },
     { "@type": "Question", "name": "Does ZYNLEX work on macOS or Linux?",
@@ -213,7 +213,7 @@ footer a { color: var(--muted); }
     <h1>The browser you share with your AI coding agent.</h1>
     <p class="lede">Claude Code, Codex and other coding agents test your <code>localhost</code> app in the ZYNLEX window you already have open. You watch every click, point at what’s broken, and take over whenever you want. It’s a developer’s browser in its own right, too.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/webtools-dotcom/Zynlex/releases/latest">Download for Windows <small>4 MB</small></a>
+      <a class="btn primary" href="https://github.com/webtools-dotcom/Zynlex/releases/latest">Download for Windows <small>5 MB</small></a>
       <a class="btn" href="https://github.com/webtools-dotcom/Zynlex">View source</a>
     </div>
     <p class="facts">then, in a new terminal: <code>claude mcp add zynlex zynlex-mcp</code></p>
@@ -319,7 +319,7 @@ footer a { color: var(--muted); }
       <div class="feature">
         <div class="copy">
           <div><div class="q">And the rest</div><h3>An API client that ignores CORS</h3></div>
-          <div class="body"><p>Requests run through Rust, so the page's CORS rules don't apply. Saved collections and cURL import, per project. Next to it: header rules per URL pattern, an inspector for meta tags, Open Graph and HttpOnly cookies, a JWT decoder, Base64 and a user-agent switcher.</p><ul><li>Workspaces keep each project's tabs, rules and requests apart</li><li><code>Ctrl+K</code> finds all of it</li></ul></div>
+          <div class="body"><p>Requests run through Rust, so the page's CORS rules don't apply. Saved collections and cURL import, per project. Next to it: header rules per URL pattern, an inspector for meta tags, Open Graph and HttpOnly cookies, a JWT decoder, Base64 and a user-agent switcher.</p><ul><li>Workspaces keep each project's tabs, rules and requests apart</li><li>Ad and tracker blocking, off until you turn it on. Turn it on for localhost to see your app as visitors with an ad blocker do</li><li><code>Ctrl+K</code> finds all of it</li></ul></div>
         </div>
         <div class="shot"><img src="assets/api.webp" alt="The API tester calling localhost:8000/api/users with the JSON response below" width="1600" height="950" loading="lazy"></div>
       </div>
@@ -339,9 +339,9 @@ footer a { color: var(--muted); }
       <div class="feature">
         <div class="copy">
           <div><div class="q">Is it broken on staging too?</div><h3>Local, staging and production, one click apart</h3></div>
-          <div class="body"><p>List a project's addresses once. While you're on one of them, the toolbar shows them all, and a click opens the same path and query on another, or in a new tab with <code>Ctrl</code>. <code>Alt+Shift+1</code>–<code>4</code> from the keyboard.</p><ul><li>Production is marked red and asks before you go there</li><li>Clear Site Data and Reload wipes cookies and storage for a first visit</li></ul></div>
+          <div class="body"><p>List a project's addresses once. While you're on one of them, the address bar shows them all, and a click opens the same path and query on another, or in a new tab with <code>Ctrl</code>. <code>Alt+Shift+1</code>–<code>4</code> from the keyboard.</p><ul><li>Production is marked red and asks before you go there</li><li>Clear Site Data and Reload wipes cookies and storage for a first visit</li></ul></div>
         </div>
-        <div class="shot"><img src="assets/environments.webp" alt="The Orbit dashboard on staging.localhost, with local, staging and prod in the toolbar; prod was clicked and asks Open prod? before switching" width="1600" height="950" loading="lazy"></div>
+        <div class="shot"><img src="assets/environments.webp" alt="The Orbit dashboard on staging.localhost, with local, staging and prod in the address bar; prod was clicked and asks Open prod? before switching" width="1600" height="950" loading="lazy"></div>
       </div>
 
       <div class="feature">
@@ -368,7 +368,7 @@ footer a { color: var(--muted); }
       <h2>No bundled Chromium. No sync. No extension host.</h2>
       <p class="intro">Tabs render with WebView2, the Chromium runtime that already ships with Windows, so heavy pages cost the same as in Chrome. The savings come from everything ZYNLEX doesn't run, and background tabs that suspend themselves.</p>
       <div class="nums">
-        <div class="num"><b>4 MB</b><span>installer</span></div>
+        <div class="num"><b>5 MB</b><span>installer</span></div>
         <div class="num"><b>273 MB</b><span>idle with one tab, vs 336 MB for Chrome</span></div>
         <div class="num"><b>21% less</b><span>than Chrome with three tabs open</span></div>
         <div class="num"><b>0</b><span>accounts, trackers or telemetry</span></div>
@@ -411,7 +411,7 @@ footer a { color: var(--muted); }
     <div class="wrap">
       <h2>Give your agent the browser you’re already looking at.</h2>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/webtools-dotcom/Zynlex/releases/latest">Download for Windows <small>4 MB</small></a>
+        <a class="btn primary" href="https://github.com/webtools-dotcom/Zynlex/releases/latest">Download for Windows <small>5 MB</small></a>
         <a class="btn" href="https://github.com/webtools-dotcom/Zynlex">Star on GitHub</a>
       </div>
     </div>

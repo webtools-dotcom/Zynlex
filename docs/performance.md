@@ -64,6 +64,6 @@ All in **Settings → Memory**:
 
 The last two take effect after a restart; the panel has a button for it.
 
-The installer is about 4 MB because WebView2 already ships with Windows, so there's no bundled copy of Chromium to download. That's also why there's no macOS or Linux build yet.
+The installer is about 5 MB because WebView2 already ships with Windows, so there's no bundled copy of Chromium to download. That's also why there's no macOS or Linux build yet.
 
 If you need macOS, several viewports side by side, or accessibility audits, [Responsively](https://responsively.app) and [Polypane](https://polypane.app) do those and ZYNLEX doesn't.

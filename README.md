@@ -213,7 +213,7 @@ Before agents could use it, ZYNLEX was the browser for `localhost`, and it still
 
 Workspaces keep each project's tabs, rules and saved requests apart, `Ctrl+K` finds everything, and any command can have a shortcut or a toolbar button.
 
-It's light: a 4 MB installer because it uses the WebView2 (Chromium) runtime already in Windows, and about a fifth less memory than Chrome at idle. Hidden tabs are suspended and then discarded on timers you set, and `localhost` tabs never are, so hot reload keeps working. [The measurements](docs/performance.md).
+It's light: a 5 MB installer because it uses the WebView2 (Chromium) runtime already in Windows, and about a fifth less memory than Chrome at idle. Hidden tabs are suspended and then discarded on timers you set, and `localhost` tabs never are, so hot reload keeps working. [The measurements](docs/performance.md).
 
 No account, no telemetry. The only network call it makes on its own is an update check against this repo's releases, plus the filter lists from easylist.to if you turn on ad blocking.
 
@@ -277,7 +277,7 @@ No. It only sees `localhost` tabs and staging environments you've ticked **agent
 Yes. Tabs render with WebView2, Microsoft's packaging of Chromium, the same engine as Chrome and Edge.
 
 **Is it Electron?**
-No. It's Tauri and Rust on the WebView2 runtime that ships with Windows, which is why the installer is 4 MB.
+No. It's Tauri and Rust on the WebView2 runtime that ships with Windows, which is why the installer is 5 MB.
 
 **Is it free?**
 Free and open source under Apache-2.0. No account, no telemetry.
