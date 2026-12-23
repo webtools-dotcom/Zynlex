@@ -223,26 +223,11 @@ export function StatusBar({ isLoading, loadTime, url, hoveredUrl, zoom, tabId }:
       </span>
     );
   } else if (loadTime !== null) {
-    leftContent = (
-      <span>
-        <span style={{ color: "var(--color-text-muted)", fontFeatureSettings: '"tnum" 1' }}>
-          {loadTime}
-        </span>
-        <span style={{ color: "var(--color-text-disabled)" }}> ms</span>
-      </span>
-    );
+    leftContent = <span className="tabular-nums">Loaded in {loadTime} ms</span>;
   }
 
   return (
-    <div
-      className="flex items-center h-7 px-3 gap-4 shrink-0"
-      style={{
-        background: "var(--color-base)",
-        borderTop: "1px solid var(--color-border)",
-        color: "var(--color-text-disabled)",
-        fontSize: "11px",
-      }}
-    >
+    <div className="flex items-center h-7 px-5 gap-4 shrink-0 text-xs text-[var(--color-text-muted)]">
       {leftContent}
       <ConsoleCounts tabId={tabId} />
       <AgentIndicator />
@@ -252,7 +237,7 @@ export function StatusBar({ isLoading, loadTime, url, hoveredUrl, zoom, tabId }:
       {zoom !== 1 && (
         <span style={{ color: "var(--color-text-muted)" }}>{Math.round(zoom * 100)}%</span>
       )}
-      {origin && <span style={{ color: "var(--color-text-disabled)" }}>{origin}</span>}
+      {origin && <span className="font-mono">{origin}</span>}
     </div>
   );
 }

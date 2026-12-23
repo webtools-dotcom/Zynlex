@@ -16,8 +16,9 @@ const PAGE = `<!doctype html><meta name="viewport" content="width=device-width">
 <p id="status" role="status"></p>
 <input type="file" id="file" aria-label="Photo">
 <div id="src" style="width:40px;height:40px">Card</div><div id="dst" style="width:40px;height:40px">Bin</div>
-<p id="drop"></p><p id="clicked"></p>
+<p id="drop"></p><p id="clicked"></p><p id="boot"></p>
 <script>
+document.getElementById('boot').textContent = (window.seed || 'none') + ' ' + (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 const $ = (s) => document.querySelector(s);
 $('#post').onclick = async () => {
   const r = await fetch('/api/comment', { method: 'POST', body: $('#text').value });
@@ -32,7 +33,7 @@ $('#src').onmousedown = () => { held = 'Card'; };
 $('#dst').onmouseup = () => { if (held) $('#drop').textContent = held + ' dropped'; held = ''; };
 document.addEventListener('click', (e) => { $('#clicked').textContent = e.clientX + ',' + e.clientY; });
 fetch('/api/orders').then(r => r.ok ? r.json() : Promise.reject(r.status))
-  .then(o => $('#orders').textContent = o.length + ' orders', s => $('#orders').textContent = 'error ' + s);
+  .then(o => $('#orders').textContent = o.length + ' orders', s => $('#orders').textContent = 'error ' + (s.name || s));
 </script>`;
 
 export async function startFixture(): Promise<{ url: string; close: () => void }> {

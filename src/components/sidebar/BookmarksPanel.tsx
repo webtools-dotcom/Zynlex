@@ -126,9 +126,7 @@ function BookmarksPanel() {
     <div className="p-2 flex flex-col h-full">
       {/* Header row */}
       <div className="flex items-center justify-between px-1 mb-2 flex-shrink-0">
-        <p className="text-xs font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
-          {wsName} Bookmarks
-        </p>
+        <p className="text-xs font-medium text-[var(--color-text-muted)]">{wsName} Bookmarks</p>
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setNewFolder("")}
@@ -220,7 +218,7 @@ function BookmarksPanel() {
                     style={style}
                     className="group flex items-center gap-1.5 px-2 rounded bg-[var(--color-elevated)] mb-0.5"
                   >
-                    <span className="flex-1 min-w-0 truncate text-micro font-semibold tracking-wide text-[var(--color-text-muted)] uppercase">
+                    <span className="flex-1 min-w-0 truncate text-micro font-semibold text-[var(--color-text-muted)]">
                       {row.name}
                     </span>
                     <ConfirmButton

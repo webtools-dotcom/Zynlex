@@ -82,6 +82,10 @@ export function statusOf(text: string): string {
 const isFailedRequestEntry = (e: Pick<Recorded, "level" | "source">) =>
   e.level === "error" && e.source === "network";
 
+/** A failed request that got no response at all: "net::ERR_…" instead of a status. */
+export const isLostRequest = (e: Pick<Recorded, "level" | "source" | "text">) =>
+  isFailedRequestEntry(e) && statusOf(e.text).startsWith("net::");
+
 /** Group key: errors by normalised message and location, failures by URL path and status. */
 export function groupKey(e: Omit<Recorded, "tabId">): string {
   return isFailedRequestEntry(e)

@@ -18,7 +18,6 @@ interface WorkspaceContextMenuProps {
 
 const MENU_WIDTH = 180;
 
-
 export function WorkspaceContextMenu({
   workspaceId,
   workspaceName,
@@ -67,7 +66,7 @@ export function WorkspaceContextMenu({
   return createPortal(
     <div
       ref={menuRef}
-      className="fixed z-[10000] py-1 rounded-[4px] border text-sm"
+      className="fixed z-[10000] py-1 rounded-md border text-sm"
       style={{
         left: pos.x,
         top: pos.y,
@@ -91,7 +90,7 @@ export function WorkspaceContextMenu({
           style={{ background: "var(--color-base)", borderColor: "var(--color-border)" }}
         />
       ) : (
-        <div className="px-3 py-1.5 text-micro uppercase tracking-wider text-[var(--color-text-muted)] truncate">
+        <div className="px-3 py-1.5 text-micro text-[var(--color-text-muted)] truncate">
           {workspaceName}
         </div>
       )}

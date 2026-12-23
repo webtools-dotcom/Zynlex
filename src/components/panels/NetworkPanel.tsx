@@ -155,7 +155,7 @@ function DetailTabs({ entry, onClose }: { entry: NetworkLogEntry; onClose: () =>
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`px-2 py-0.5 rounded text-micro uppercase tracking-wider ${tab === t ? "bg-[var(--color-hover)] text-[var(--color-text-primary)]" : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"}`}
+              className={`px-2 py-0.5 rounded text-xs capitalize ${tab === t ? "bg-[var(--color-hover)] text-[var(--color-text-primary)]" : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"}`}
             >
               {t}
             </button>
@@ -217,7 +217,7 @@ function DetailTabs({ entry, onClose }: { entry: NetworkLogEntry; onClose: () =>
             <div className="pt-2 border-t border-[var(--color-border)]">
               <div className="text-[var(--color-text-muted)] mb-1">Response Headers:</div>
               {entry.headers.length === 0 ? (
-                <div className="text-[var(--color-text-muted)] italic">(none)</div>
+                <div className="text-[var(--color-text-muted)]">(none)</div>
               ) : (
                 <div className="space-y-0.5">
                   {/* Index in the key: repeated headers are exactly what this list
@@ -241,19 +241,19 @@ function DetailTabs({ entry, onClose }: { entry: NetworkLogEntry; onClose: () =>
                   {bodyPreview(entry.body)}
                 </pre>
                 {entry.bodyTruncated && (
-                  <div className="mt-1 text-micro text-[var(--color-text-muted)] italic">
+                  <div className="mt-1 text-micro text-[var(--color-text-muted)]">
                     (truncated at 64 KB — the response was larger)
                   </div>
                 )}
               </>
             ) : entry.bodyEvicted ? (
-              <div className="text-[var(--color-text-muted)] italic">
+              <div className="text-[var(--color-text-muted)]">
                 (body dropped to save memory — reload to capture it again)
               </div>
             ) : entry.bodyId ? (
-              <div className="text-[var(--color-text-muted)] italic">(loading…)</div>
+              <div className="text-[var(--color-text-muted)]">(loading…)</div>
             ) : (
-              <div className="text-[var(--color-text-muted)] italic">(no response body)</div>
+              <div className="text-[var(--color-text-muted)]">(no response body)</div>
             )}
           </div>
         )}
@@ -451,15 +451,13 @@ export function NetworkPanel() {
   return (
     <div className="flex flex-col h-full">
       {/* Summary Bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--color-border)]">
-        <span className="text-micro font-medium text-[var(--color-text-muted)]">
-          {filtered.length}/{entries.length} request{entries.length !== 1 ? "s" : ""}
-          {totalSize > 0 && <span className="ml-2 font-normal">({formatBytes(totalSize)})</span>}
+      <div className="flex items-center justify-between px-3 py-1">
+        <span className="text-xs text-[var(--color-text-muted)] whitespace-nowrap">
+          {filtered.length !== entries.length && `${filtered.length} of `}
+          {entries.length} request{entries.length !== 1 ? "s" : ""}
+          {totalSize > 0 && `, ${formatBytes(totalSize)}`}
         </span>
         <div className="flex items-center gap-2 text-micro">
-          {errorCount > 0 && <span className="text-[var(--color-dead)]">{errorCount} err</span>}
-          {slowCount > 0 && <span className="text-[var(--color-warn)]">{slowCount} slow</span>}
-          {apiCount > 0 && <span className="text-[var(--color-accent)]">{apiCount} API</span>}
           <button
             onClick={() => setPaused(!paused)}
             title={paused ? "Resume capture" : "Pause capture"}
@@ -489,7 +487,7 @@ export function NetworkPanel() {
       {/* Search + method/status/type filters. The search box takes its own row:
           sharing one with three selects squeezed it to ~14px at the default
           sidebar width. */}
-      <div className="flex flex-wrap items-center gap-1 px-2 py-1 border-b border-[var(--color-border)]">
+      <div className="flex flex-wrap items-center gap-1 px-2 py-1">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -551,7 +549,7 @@ export function NetworkPanel() {
       </div>
 
       {/* Filter Chips */}
-      <div className="flex flex-wrap gap-1 px-2 py-1 border-b border-[var(--color-border)]">
+      <div className="flex flex-wrap gap-1 px-2 py-1">
         {FILTERS.map((f) => {
           let count = entries.length;
           if (f.id === "errors") count = errorCount;
@@ -583,7 +581,7 @@ export function NetworkPanel() {
       <div className="@container flex-1 overflow-x-auto overflow-y-hidden flex flex-col min-h-0">
         <div
           style={{ gridTemplateColumns: GRID_COLS, minWidth: GRID_MIN_WIDTH }}
-          className="grid items-center gap-1.5 px-2 h-6 text-micro font-medium text-[var(--color-text-muted)] uppercase tracking-[0.09em] border-b border-[var(--color-border)] shrink-0"
+          className="grid items-center gap-1.5 px-2 h-6 text-micro font-medium text-[var(--color-text-muted)] border-b border-[var(--color-border)] shrink-0"
         >
           <span>Method</span>
           <span className="text-right">Status</span>
@@ -603,18 +601,18 @@ export function NetworkPanel() {
           {filtered.length === 0 ? (
             // Pinned to the visible width (100cqw of the scroller above), so the
             // message wraps instead of running off under the wide grid.
-            <div className="sticky left-0 w-[100cqw] text-micro text-[var(--color-text-muted)] px-3 py-4 italic">
+            <div className="sticky left-0 w-[100cqw] text-micro text-[var(--color-text-muted)] px-3 py-4">
               {entries.length > 0 ? (
                 "No requests match the current filter."
               ) : (
                 <>
-                  Recording started when this panel opened — requests made before
-                  that aren't captured.{" "}
+                  Recording started when this panel opened — requests made before that aren't
+                  captured.{" "}
                   {activeTabId && (
                     <button
                       type="button"
                       onClick={() => webviewReload(activeTabId).catch(() => {})}
-                      className="not-italic underline text-[var(--color-accent)] hover:opacity-80"
+                      className="underline text-[var(--color-accent)] hover:opacity-80"
                     >
                       Reload the page
                     </button>

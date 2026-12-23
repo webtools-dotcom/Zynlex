@@ -1,6 +1,7 @@
 mod agent;
 mod commands;
 mod engine;
+mod filter_engine;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -326,6 +327,7 @@ pub fn run() {
             commands::browser::browser_restore_tab_state,
             commands::browser::browser_set_header_rules,
             commands::browser::browser_set_mock_rules,
+            commands::browser::browser_set_adblock,
             commands::http::api_fetch,
             commands::ports::scan_ports,
             commands::ports::port_owners,

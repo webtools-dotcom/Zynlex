@@ -53,6 +53,10 @@ tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"
 # zynlex-mcp's `script` tool: runs the agent's script sandboxed (no fs, no network).
 rquickjs = "0.14"
+# filter_engine.rs: the few rules that are regexes, and which part of a host is
+# the registered domain (public suffix list).
+regex = "1"
+psl = "2"
 
 [profile.release]
 lto = true

@@ -147,7 +147,7 @@ export function JwtDecoder() {
           <div>
             <button
               onClick={() => setHeaderOpen(!headerOpen)}
-              className="text-xs font-semibold tracking-widest uppercase w-full text-left py-1"
+              className="text-xs font-semibold w-full text-left py-1"
               style={{ color: "var(--color-text-muted)" }}
             >
               {headerOpen ? "▾ HEADER" : "▸ HEADER"}
@@ -182,7 +182,7 @@ export function JwtDecoder() {
           <div>
             <button
               onClick={() => setPayloadOpen(!payloadOpen)}
-              className="text-xs font-semibold tracking-widest uppercase w-full text-left py-1"
+              className="text-xs font-semibold w-full text-left py-1"
               style={{ color: "var(--color-text-muted)" }}
             >
               {payloadOpen ? "▾ PAYLOAD" : "▸ PAYLOAD"}

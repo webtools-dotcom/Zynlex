@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Ad and tracker blocking**, off until you turn it on (Settings, Ad Blocking). The engine is our own (`filter_engine.rs`), reading EasyList and EasyPrivacy, which are downloaded once it's on and refreshed when older than four days. Ad pop-ups are stopped too. A shield in the toolbar shows how many requests the page had blocked and turns blocking on or off for that site. Localhost and your environments stay unblocked unless you turn them on with the shield, which shows your app the way visitors with an ad blocker see it. Blocked requests are listed in the Network panel as 403 "Blocked by ZYNLEX". It doesn't hide the empty space ads leave, or block YouTube's video ads or WebSockets.
+- Agent `script`: `route.abort()` (blocks the URL, for every method), `page.emulateMedia` (`colorScheme`, `reducedMotion`, `forcedColors`, `contrast`, `media`) and `page.addInitScript`. Set before `goto`, they're in place before the page's own code runs, and all of it comes off when the script ends.
+
+### Changed
+
+- New look, dark and light. The interface font is Geist, with Geist Mono for addresses, ports and counts only. Tabs are filled shapes instead of underlined boxes, the address bar takes the full width with the environments inside it, and most outlines are gone.
+- The sidebar lists its tools by name, with counts (requests, errors, mocks), under the workspace name and the live servers. It replaces the grid of 15 icons and the separate workspace strip: click the workspace name to switch or add one, and the button left of Back to hide the sidebar.
+
+### Fixed
+
+- Agent `script`: one that is stopped (over 90 s, or waiting for something that never comes) no longer leaves the tab at phone size or its mocks answering. The same when the agent disconnects halfway.
+- Headless: a temporary profile Windows still had locked no longer ends the MCP server when a browser closes.
+- Header rules, mocks and the Network panel now also see requests made inside cross-site iframes.
+- Agent `network`: requests that got no response (refused, blocked, stopped by CORS) are listed under "No response", with `failed` too. Only `errors` showed them.
+
 ## [0.22.0] - 2026-12-09
 
 ### Added

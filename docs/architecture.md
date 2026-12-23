@@ -127,6 +127,12 @@ never page-initiated. `capabilities/default.json` declares no
 - **No live download progress.** Tauri's `DownloadEvent` has no progress
   callback; a percentage would need WebView2 COM's
   `ICoreWebView2DownloadOperation`.
+- **Ad blocking is network rules only.** `adblock.rs` answers requests
+  that match `filter_engine.rs` (EasyList and EasyPrivacy, our own matcher)
+  with an empty 403 from `WebResourceRequested` and cancels ad iframes in
+  `FrameNavigationStarting`. No element hiding, no script replacements (so no
+  YouTube video ads), no WebSockets, and a same-origin `fetch` resolves with
+  the 403 where a browser extension would make it reject.
 - **Header injection cannot cover WebSockets.** WebView2 never fires
   `WebResourceRequested` for the WebSocket handshake — this isn't fixable from
   the app side.

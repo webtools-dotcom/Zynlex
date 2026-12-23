@@ -30,6 +30,7 @@ import {
   RotateCw,
   Search,
   Settings,
+  Shield,
   Bot,
   Pause,
   Star,
@@ -52,6 +53,7 @@ import { originOf } from "@/lib/url";
 import { copyBugReport } from "@/lib/bugReport";
 import { cancelFlag, startFlag } from "@/lib/agentFlags";
 import { useAgentFlagsStore } from "@/stores/agentFlags";
+import { toggleAdblockForSite } from "@/lib/adblock";
 import { toggleRecording } from "@/lib/recorder";
 import {
   clearSiteData,
@@ -384,6 +386,13 @@ const COMMANDS: Command[] = [
     keys: [],
     icon: Eraser,
     run: clearSite,
+  },
+  {
+    id: "adblock.site",
+    title: "Block Ads on This Site (on/off)",
+    keys: [],
+    icon: Shield,
+    run: toggleAdblockForSite,
   },
   {
     id: "screenshot.full",

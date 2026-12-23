@@ -1,7 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useState, useCallback, useEffect } from "react";
 import { usePortScanner } from "@/hooks/usePortScanner";
-import { WorkspaceSwitcher } from "@/components/sidebar/WorkspaceSwitcher";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { TabBar } from "@/components/browser/TabBar";
 import { WindowControls } from "@/components/browser/WindowControls";
@@ -101,18 +100,11 @@ export function RootLayout() {
       >
         <PortScannerMount />
 
-        {/* Tab Bar — 36px, window drag region. In vertical mode the tabs move
+        {/* Tab Bar — 46px, window drag region. In vertical mode the tabs move
             to a left column, so the top strip keeps only the drag region and
             the window controls. */}
         {verticalTabs ? (
-          <div
-            className="h-[40px] flex items-stretch flex-shrink-0"
-            data-tauri-drag-region="deep"
-            style={{
-              background: "var(--color-surface)",
-              borderBottom: "1px solid var(--color-border-subtle)",
-            }}
-          >
+          <div className="h-[40px] flex items-stretch flex-shrink-0" data-tauri-drag-region="deep">
             <div className="flex-1" />
             <WindowControls />
           </div>
@@ -120,7 +112,7 @@ export function RootLayout() {
           <TabBar bridge={bridge} />
         )}
 
-        {/* Toolbar — 40px, nav buttons + address bar */}
+        {/* Toolbar — 48px, nav buttons + address bar */}
         {/* LoadingBar is absolutely positioned over the toolbar's bottom edge,
             not in flow: in flow it shifted the content top by 2px whenever
             loading toggled, and a stale bounds sync then left the child webview
@@ -140,7 +132,6 @@ export function RootLayout() {
 
         {/* Sidebar + Content area */}
         <div className="flex flex-1 overflow-hidden min-h-0">
-          <WorkspaceSwitcher />
           <Sidebar />
           {verticalTabs && <TabBar bridge={bridge} vertical />}
           <div className="relative flex flex-col flex-1 overflow-hidden min-w-0">
@@ -156,7 +147,7 @@ export function RootLayout() {
           </div>
         </div>
 
-        {/* Status Bar — 24px */}
+        {/* Status Bar — 28px */}
         <StatusBar
           isLoading={isLoading}
           loadTime={loadTime}

@@ -46,6 +46,7 @@ import {
   onNetworkEntry,
   onWebSocket,
   onConsoleEntry,
+  onBlocked,
   onDownloadStarted,
   onDownloadFinished,
   type BrowserBounds,
@@ -65,6 +66,8 @@ import { type HiddenTab, memoryLevel, planHiddenTabs } from "@/lib/memoryPolicy"
 import { isLoopbackUrl, titleFromUrl } from "@/lib/url";
 import { openTab } from "@/lib/tabActions";
 import { listenForAgents } from "@/lib/agent";
+import { keepAdblockInSync } from "@/lib/adblock";
+import { useAdblockStore } from "@/stores/adblock";
 import { notePageLoad } from "@/agent/errorGroups";
 import { notePopup } from "@/agent/popups";
 
@@ -426,6 +429,7 @@ export function useWebviewBridge(contentAreaRef: React.RefObject<HTMLDivElement 
           // The badge counts the current page's errors, not the tab's lifetime.
           // The agent's grouped log keeps them, and counts the load.
           useConsoleStore.getState().clearTab(tabId);
+          useAdblockStore.getState().clearTab(tabId);
           notePageLoad(tabId);
         } else {
           const startedAt = loadStartRef.current.get(tabId);
@@ -962,6 +966,18 @@ export function useWebviewBridge(contentAreaRef: React.RefObject<HTMLDivElement 
     const add = useConsoleStore.getState().add;
     track(onConsoleEntry(add));
     return dispose;
+  }, []);
+
+  // ── Ad blocking ───────────────────────────────────────────────────
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    const { track, dispose } = tracker();
+    track(onBlocked(useAdblockStore.getState().addBlocked));
+    const stop = keepAdblockInSync();
+    return () => {
+      stop();
+      dispose();
+    };
   }, []);
 
   // ── Agent bridge (MCP tool calls, see lib/agent.ts) ───────────────

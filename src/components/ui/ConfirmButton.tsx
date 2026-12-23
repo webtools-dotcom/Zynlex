@@ -75,7 +75,7 @@ export function ConfirmButton({
           onConfirm();
         }}
         className={cn(
-          "text-xs px-1.5 py-0.5 rounded bg-[var(--color-dead)] text-white cursor-pointer",
+          "text-xs px-1.5 py-0.5 rounded bg-[var(--color-dead)] text-[var(--color-text-inverse)] cursor-pointer",
           className,
         )}
       >

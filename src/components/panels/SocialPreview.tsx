@@ -34,7 +34,7 @@ export function SocialPreviewCard({ platform, meta }: SocialPreviewCardProps) {
         style={{ backgroundColor: platformColors[platform] }}
       >
         <Globe size={12} />
-        <span className="uppercase tracking-wider">{platform}</span>
+        <span className="capitalize">{platform}</span>
         <span className="ml-auto opacity-70 text-micro">Preview</span>
       </div>
 
@@ -62,9 +62,7 @@ export function SocialPreviewCard({ platform, meta }: SocialPreviewCardProps) {
       {/* Content */}
       <div className="px-2 py-1.5" style={{ background: "var(--color-elevated)" }}>
         {(platform === "facebook" || platform === "linkedin") && (
-          <span className="text-micro text-[var(--color-text-disabled)] uppercase tracking-wider block">
-            {domain}
-          </span>
+          <span className="text-micro text-[var(--color-text-disabled)] block">{domain}</span>
         )}
         <h3
           className="text-sm font-semibold leading-tight mt-0.5 line-clamp-2"

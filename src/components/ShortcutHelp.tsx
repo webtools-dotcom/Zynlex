@@ -53,7 +53,7 @@ export function ShortcutHelp() {
         role="dialog"
         aria-modal="true"
         aria-label="Keyboard shortcuts"
-        className="w-[480px] max-h-[80vh] flex flex-col overflow-hidden rounded-[6px] border"
+        className="w-[480px] max-h-[80vh] flex flex-col overflow-hidden rounded-lg border"
         style={{
           background: "var(--color-elevated)",
           borderColor: "var(--color-border)",
