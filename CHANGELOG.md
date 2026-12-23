@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-23
+
 ### Added
 
 - **Ad and tracker blocking**, off until you turn it on (Settings, Ad Blocking). The engine is our own (`filter_engine.rs`), reading EasyList and EasyPrivacy, which are downloaded once it's on and refreshed when older than four days. Ad pop-ups are stopped too. A shield in the toolbar shows how many requests the page had blocked and turns blocking on or off for that site. Localhost and your environments stay unblocked unless you turn them on with the shield, which shows your app the way visitors with an ad blocker see it. Blocked requests are listed in the Network panel as 403 "Blocked by ZYNLEX". It doesn't hide the empty space ads leave, or block YouTube's video ads or WebSockets.
@@ -680,7 +682,8 @@ other people could install.
 - The network log captures fetch and XHR, not images, fonts or stylesheets.
 - JWT signatures are decoded, never verified.
 
-[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.23.0
 [0.22.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.22.0
 [0.21.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.21.0
 [0.20.3]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.20.3
