@@ -67,6 +67,8 @@ interface TabState {
   rows: NetworkLogEntry[];
   requestIds: Map<string, string>;
   pending: Map<string, Pending>;
+  /** Mocked requests whose Fetch event came before their Network one. */
+  mockedEarly: Set<string>;
   sockets: SocketLog[];
 }
 
@@ -322,8 +324,10 @@ export class CdpHost implements Host {
     const rule = findMock(this.mocks, method, url);
     try {
       if (rule) {
-        const pend = s.pending.get(String(p.networkId ?? ""));
+        const networkId = String(p.networkId ?? "");
+        const pend = s.pending.get(networkId);
         if (pend) pend.mocked = true;
+        else if (networkId) s.mockedEarly.add(networkId);
         if (rule.delayMs > 0) await new Promise((r) => setTimeout(r, rule.delayMs));
         await this.cdpNow(s, "Fetch.fulfillRequest", {
           requestId,
@@ -364,6 +368,7 @@ export class CdpHost implements Host {
       rows: [],
       requestIds: new Map(),
       pending: new Map(),
+      mockedEarly: new Set(),
       sockets: [],
     };
     this.tabsById.set(id, state);
@@ -567,6 +572,7 @@ export class CdpHost implements Host {
           type,
           referrer: String((req.headers as Json)?.Referer ?? ""),
           start: Date.now(),
+          mocked: s.mockedEarly.delete(String(p.requestId)),
         });
         break;
       }

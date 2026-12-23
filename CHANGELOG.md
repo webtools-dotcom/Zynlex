@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Agent `script`: one that is stopped (over 90 s, or waiting for something that never comes) no longer leaves the tab at phone size or its mocks answering. The same when the agent disconnects halfway.
+- Headless `script`: one stopped halfway always says why, instead of sometimes "The script engine stopped unexpectedly".
+- Headless `network`: a mocked request is always marked `(mocked)`, whichever order Chrome reports it in.
 - Headless: a temporary profile Windows still had locked no longer ends the MCP server when a browser closes.
 - Header rules, mocks and the Network panel now also see requests made inside cross-site iframes.
 - Agent `network`: requests that got no response (refused, blocked, stopped by CORS) are listed under "No response", with `failed` too. Only `errors` showed them.

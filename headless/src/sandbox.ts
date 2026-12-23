@@ -48,7 +48,11 @@ export function runScript(
   // Set by a call that puts something on a tab, cleared by the runtime's own cleanup.
   let marked = false;
   return new Promise((resolve) => {
+    let finished = false;
     const finish = async (r: [boolean, string]) => {
+      // terminate() below fires "exit" too, which must not beat the real reason.
+      if (finished) return;
+      finished = true;
       clearTimeout(kill);
       void worker.terminate();
       // Stopped before its cleanup ran. Not waited for long: the page may be what's stuck.

@@ -126,4 +126,17 @@ describe("script sandbox (parity with zynlex-mcp.rs)", () => {
     expect(answers).toEqual([true, false]);
     expect(text).toContain('Dismissed confirm "Return it?" (no page.on("dialog") handler).');
   });
+
+  it("says why a script stopped, even if the cleanup is slower than the worker's exit", async () => {
+    const [ok, why] = await runScript(
+      "await page.goto('http://localhost:5173/'); await page.setViewportSize({ width: 375, height: 700 }); await new Promise(() => {});",
+      "",
+      async (_tool, args) => {
+        if (args.op === "unsize") await new Promise((r) => setTimeout(r, 1000));
+        return [true, "{}"];
+      },
+    );
+    expect(ok).toBe(false);
+    expect(why).toContain("never settles");
+  });
 });
