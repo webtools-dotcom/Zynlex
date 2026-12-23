@@ -41,10 +41,7 @@ export function UserAgentPanel() {
 
   return (
     <div className="p-2 flex flex-col h-full">
-      <div className="flex items-center justify-between px-1 mb-2 flex-shrink-0">
-        <p className="text-xs font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
-          User Agent
-        </p>
+      <div className="flex items-center justify-end px-1 mb-1 empty:hidden flex-shrink-0">
         {currentUA && (
           <button
             onClick={resetDefault}
@@ -73,9 +70,7 @@ export function UserAgentPanel() {
             <div key={key}>
               <div className="flex items-center gap-1.5 px-1 mb-1">
                 <Icon size={12} className="text-[var(--color-text-disabled)]" />
-                <p className="text-micro font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
-                  {label}
-                </p>
+                <p className="text-micro font-medium text-[var(--color-text-muted)]">{label}</p>
               </div>
               {presets.map((preset) => (
                 <button
@@ -101,9 +96,7 @@ export function UserAgentPanel() {
         className="flex-shrink-0 pt-2 border-t mt-2"
         style={{ borderColor: "var(--color-border-subtle)" }}
       >
-        <p className="text-micro font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase mb-1 px-1">
-          Custom UA
-        </p>
+        <p className="text-micro font-medium text-[var(--color-text-muted)] mb-1 px-1">Custom UA</p>
         <div className="flex gap-1 px-1">
           <input
             value={customUA}
@@ -120,7 +113,7 @@ export function UserAgentPanel() {
             className={cn(
               "text-xs px-2 rounded transition-colors",
               customUA.trim()
-                ? "bg-[var(--color-accent-dim)] text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white"
+                ? "bg-[var(--color-accent-dim)] text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-[var(--color-text-inverse)]"
                 : "bg-[var(--color-elevated)] text-[var(--color-text-disabled)]",
             )}
           >

@@ -59,10 +59,7 @@ export function HistoryPanel() {
   return (
     <div className="p-2 flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between px-1 mb-2 flex-shrink-0">
-        <p className="text-xs font-bold tracking-[0.09em] text-[var(--color-text-muted)] uppercase">
-          History
-        </p>
+      <div className="flex items-center justify-end px-1 mb-1 empty:hidden flex-shrink-0">
         {entries.length > 0 && (
           <ConfirmButton
             onConfirm={clearAll}
@@ -93,7 +90,7 @@ export function HistoryPanel() {
             {({ style, item }) =>
               item.__isHeader ? (
                 <div style={style} className="flex items-center px-1">
-                  <span className="text-micro font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
+                  <span className="text-micro font-medium text-[var(--color-text-muted)]">
                     {item.label}
                   </span>
                 </div>

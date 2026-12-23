@@ -45,10 +45,22 @@ export function runScript(
   const worker = new Worker(WORKER, {
     workerData: { code, tab, shared, limitMs: LIMIT_MS, runtime: RUNTIME },
   });
+  // Set by a call that puts something on a tab, cleared by the runtime's own cleanup.
+  let marked = false;
   return new Promise((resolve) => {
-    const finish = (r: [boolean, string]) => {
+    let finished = false;
+    const finish = async (r: [boolean, string]) => {
+      // terminate() below fires "exit" too, which must not beat the real reason.
+      if (finished) return;
+      finished = true;
       clearTimeout(kill);
       void worker.terminate();
+      // Stopped before its cleanup ran. Not waited for long: the page may be what's stuck.
+      if (marked) {
+        marked = false;
+        const cleaned = host("page", { op: "unsize" }).catch(() => {});
+        await Promise.race([cleaned, new Promise((done) => setTimeout(done, 3000))]);
+      }
       resolve(r);
     };
     // A script stuck in a host call can't see its own deadline.
@@ -65,11 +77,14 @@ export function runScript(
         tool?: string;
         args?: Record<string, unknown>;
       }) => {
-        if (m.type === "done") return finish([!!m.ok, m.text ?? ""]);
+        if (m.type === "done") return void finish([!!m.ok, m.text ?? ""]);
+        const args = m.args ?? {};
+        if (args.op === "unsize") marked = false;
+        else if (m.tool === "mock" || args.setup || args.op === "size") marked = true;
         let ok: boolean;
         let text: string;
         try {
-          [ok, text] = await host(m.tool ?? "", m.args ?? {});
+          [ok, text] = await host(m.tool ?? "", args);
         } catch (e) {
           [ok, text] = [false, e instanceof Error ? e.message : String(e)];
         }

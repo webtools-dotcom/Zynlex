@@ -28,7 +28,7 @@ export function UpdateButton() {
           ? "The download or install failed. Click to try again, or get the installer from GitHub releases."
           : `ZYNLEX ${update.version} is available`
       }
-      className="h-7 px-2.5 mr-1 flex items-center gap-1.5 rounded-[4px] text-xs font-mono whitespace-nowrap bg-[var(--color-accent)] text-[var(--color-text-inverse)] hover:bg-[var(--color-accent-hover)] disabled:opacity-80 disabled:cursor-default transition-colors"
+      className="h-7 px-2.5 mr-1 flex items-center gap-1.5 rounded-md text-xs font-mono whitespace-nowrap bg-[var(--color-accent)] text-[var(--color-text-inverse)] hover:bg-[var(--color-accent-hover)] disabled:opacity-80 disabled:cursor-default transition-colors"
     >
       {phase === "ready" ? <RotateCw size={12} /> : <Download size={12} />}
       {label}

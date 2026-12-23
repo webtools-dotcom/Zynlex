@@ -232,17 +232,16 @@ export function TabBar({ bridge = null, vertical = false }: TabBarProps = {}) {
   if (vertical) {
     return (
       <div
-        className="flex flex-col flex-shrink-0 h-full overflow-hidden border-r"
+        className="flex flex-col flex-shrink-0 h-full overflow-hidden border-r p-2 gap-0.5"
         data-tab-bar="true"
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         style={{
           width: VERTICAL_TAB_BAR_WIDTH,
-          background: "var(--color-surface)",
           borderColor: "var(--color-border-subtle)",
         }}
       >
-        <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
+        <div className="flex flex-col gap-0.5 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
           {tabItems}
         </div>
 
@@ -250,11 +249,12 @@ export function TabBar({ bridge = null, vertical = false }: TabBarProps = {}) {
           onClick={openNewTab}
           title="New tab (Ctrl+T)"
           aria-label="New tab"
-          className="flex-shrink-0 h-9 flex items-center justify-center gap-1.5 text-xs text-[var(--color-text-disabled)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-hover)] transition-colors border-t"
-          style={{
-            borderColor: dropTarget === "__end__" ? "var(--color-accent)" : "var(--color-border)",
-            borderTopWidth: dropTarget === "__end__" ? 2 : 1,
-          }}
+          className="flex-shrink-0 h-8 px-2.5 flex items-center gap-2 rounded-md text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-hover)] transition-colors"
+          style={
+            dropTarget === "__end__"
+              ? { boxShadow: "inset 0 2px 0 var(--color-accent)" }
+              : undefined
+          }
         >
           <Plus size={14} /> New tab
         </button>
@@ -275,18 +275,14 @@ export function TabBar({ bridge = null, vertical = false }: TabBarProps = {}) {
 
   return (
     <div
-      className="h-[40px] flex items-stretch flex-shrink-0 overflow-hidden"
+      className="h-[46px] pl-2.5 gap-1 flex items-center flex-shrink-0 overflow-hidden"
       data-tab-bar="true"
       data-tauri-drag-region="deep"
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      style={{
-        background: "var(--color-surface)",
-        borderBottom: "1px solid var(--color-border-subtle)",
-      }}
     >
       <div
-        className="flex items-stretch flex-shrink overflow-x-auto min-w-0"
+        className="flex items-center gap-1 flex-shrink overflow-x-auto min-w-0"
         style={{ scrollbarWidth: "none" }}
       >
         {tabItems}
@@ -296,18 +292,17 @@ export function TabBar({ bridge = null, vertical = false }: TabBarProps = {}) {
         onClick={openNewTab}
         title="New tab (Ctrl+T)"
         aria-label="New tab"
-        className="flex-shrink-0 w-10 flex items-center justify-center text-[var(--color-text-disabled)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-hover)] transition-colors border-l"
-        style={{
-          borderColor: dropTarget === "__end__" ? "var(--color-accent)" : "var(--color-border)",
-          borderLeftWidth: dropTarget === "__end__" ? 2 : 1,
-        }}
+        className="flex-shrink-0 w-8 h-8 flex items-center justify-center rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-hover)] transition-colors"
+        style={
+          dropTarget === "__end__" ? { boxShadow: "inset 2px 0 0 var(--color-accent)" } : undefined
+        }
       >
         <Plus size={15} />
       </button>
 
-      <div className="flex-1" data-tauri-drag-region="deep" />
+      <div className="flex-1 self-stretch" data-tauri-drag-region="deep" />
 
-      <div className="flex-shrink-0 flex items-stretch">
+      <div className="flex-shrink-0 self-stretch flex items-stretch">
         <WindowControls />
       </div>
 

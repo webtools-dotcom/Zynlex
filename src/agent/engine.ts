@@ -10,7 +10,14 @@
  * second call to find out.
  */
 import type { DevicePreset } from "@/agent/devices";
-import { forgetReported, isFailedRow, report, tabProblems } from "@/agent/errorGroups";
+import {
+  forgetReported,
+  isFailedRow,
+  isLostRequest,
+  report,
+  statusOf,
+  tabProblems,
+} from "@/agent/errorGroups";
 import type { Host, HostTab } from "@/agent/host";
 import {
   clipRect,
@@ -1760,6 +1767,9 @@ function socketDetail(s: SocketLog, now: number, all = false): string {
     .join("\n");
 }
 
+const lostLine = (e: ConsoleEntry) =>
+  `  ${statusOf(e.text)} ${e.url}${e.count > 1 ? ` ×${e.count}` : ""}`;
+
 async function networkTool(args: Args): Promise<string> {
   const tab = tabOf(args);
   const rows = host.networkRows(tab.id);
@@ -1771,10 +1781,14 @@ async function networkTool(args: Args): Promise<string> {
     if (!hit) throw new Error(`No request ${args.id} in this tab.`);
     return requestDetail(tab, hit);
   }
-  if (!rows.length && !sockets.length) {
+  const match = typeof args.match === "string" ? args.match.toLowerCase() : "";
+  // A request that got no response (refused, blocked, CORS) is no row: only the console has it.
+  const lost = host
+    .consoleEntries(tab.id)
+    .filter((e) => isLostRequest(e) && (!match || e.url.toLowerCase().includes(match)));
+  if (!rows.length && !sockets.length && !lost.length) {
     return `${header(tab)}\nNo requests recorded. Capture starts when an agent connects; requests the page made before that aren't here (failed ones are, in errors).`;
   }
-  const match = typeof args.match === "string" ? args.match.toLowerCase() : "";
   const shown = rows.filter(
     (n) =>
       (args.all || !ASSET_TYPES.has(n.resourceType)) &&
@@ -1787,9 +1801,16 @@ async function networkTool(args: Args): Promise<string> {
   const rest = shown.length - MAX_ROWS;
   return [
     header(tab),
-    ...(shown.length ? shown.slice(-MAX_ROWS).map(netLine) : ["No matching requests."]),
+    ...(shown.length
+      ? shown.slice(-MAX_ROWS).map(netLine)
+      : lost.length
+        ? []
+        : ["No matching requests."]),
     rest > 0 ? `(${rest} older not shown; narrow with match)` : "",
-    "id method status time type url. Pass id for headers and body.",
+    shown.length || !lost.length
+      ? "id method status time type url. Pass id for headers and body."
+      : "",
+    ...(lost.length ? ["No response:", ...lost.slice(-MAX_ROWS).map(lostLine)] : []),
     ...(ws.length
       ? ["WebSockets (↑ sent, ↓ received; pass id for the frames):", ...ws.map(socketLine)]
       : []),
@@ -1820,6 +1841,82 @@ async function unemulate(tabId: string): Promise<void> {
  * the tab still at phone size.
  */
 const scriptSized = new Map<number, Set<string>>();
+
+/** What a script put on a tab with addInitScript, route.abort and emulateMedia. */
+interface ScriptSetup {
+  init: string[];
+  /** URLPattern strings (Network.setBlockedURLs). */
+  block: string[];
+  media: { media: string; features: Record<string, string> } | null;
+}
+/** Per agent and tab, what its script set up there: it comes off when the script ends. */
+const scriptSetups = new Map<
+  number,
+  Map<string, { ids: string[]; block: boolean; media: boolean }>
+>();
+
+/** Makes `setup` the tab's whole script setup, replacing the last one; null takes it off. */
+async function applySetup(tabId: string, client: number, setup: ScriptSetup | null): Promise<void> {
+  const mine = scriptSetups.get(client) ?? new Map();
+  scriptSetups.set(client, mine);
+  const was = mine.get(tabId) ?? { ids: [], block: false, media: false };
+  const now = { ids: [] as string[], block: !!setup?.block.length, media: !!setup?.media };
+  mine.set(tabId, now);
+  for (const identifier of was.ids) {
+    // Gone already if the tab's webview was made anew since: nothing to remove.
+    await host
+      .cdp(tabId, "Page.removeScriptToEvaluateOnNewDocument", { identifier })
+      .catch(() => {});
+  }
+  for (const source of setup?.init ?? []) {
+    const r = await host.cdp<{ identifier: string }>(
+      tabId,
+      "Page.addScriptToEvaluateOnNewDocument",
+      { source },
+    );
+    now.ids.push(r.identifier);
+  }
+  if (was.block || now.block) {
+    // Not `urls`: those match anywhere in a URL, so /api/orders would block /api/orders/1 too.
+    await host.cdp(tabId, "Network.setBlockedURLs", {
+      urlPatterns: (setup?.block ?? []).map((urlPattern) => ({ urlPattern, block: true })),
+    });
+  }
+  if (was.media || now.media) {
+    const m = setup?.media;
+    await host.cdp(tabId, "Emulation.setEmulatedMedia", {
+      media: m?.media ?? "",
+      features: Object.entries(m?.features ?? {}).map(([name, value]) => ({ name, value })),
+    });
+  }
+}
+
+/** Mocks a script's page.route added, per agent. */
+const scriptMocks = new Map<number, { tab: HostTab; id: string }[]>();
+
+/** Takes everything agent `client`'s script put on its tabs off again. */
+async function endScript(client: number): Promise<void> {
+  const sized = scriptSized.get(client) ?? [];
+  const setups = scriptSetups.get(client)?.keys() ?? [];
+  const mocks = scriptMocks.get(client) ?? [];
+  scriptSized.delete(client);
+  scriptMocks.delete(client);
+  for (const id of sized) await unemulate(id).catch(() => {});
+  for (const id of [...setups]) await applySetup(id, client, null).catch(() => {});
+  scriptSetups.delete(client);
+  for (const { tab, id } of mocks) {
+    // Usually the script removed it itself.
+    try {
+      await host.mock(tab, { action: "remove", id });
+    } catch {}
+  }
+}
+
+/** The agents are gone, perhaps in the middle of a script. */
+async function endAllScripts(): Promise<void> {
+  const clients = [scriptSized, scriptSetups, scriptMocks].flatMap((m) => [...m.keys()]);
+  for (const client of new Set(clients)) await endScript(client);
+}
 
 async function viewportTool(args: Args, quiet = false): Promise<string> {
   const tab = tabOf(args);
@@ -2137,10 +2234,16 @@ async function gotoNewTab(args: Args): Promise<string> {
   if (!url || !host.canUse(url, host.activeScope())) {
     throw new Error(`goto only takes URLs in your scope: ${host.scope}.`);
   }
-  const id = host.openTab(url);
+  // With a setup (an init script, a blocked URL), the tab starts blank: it has
+  // to be in place before the page's first request.
+  const id = host.openTab(args.setup ? "about:blank" : url);
   markAgentOpened(id);
   const tab: AgentTab = { ...openedTab(id), client: clientOf(args) };
   await showTab(tab);
+  if (args.setup) {
+    await applySetup(id, clientOf(args), args.setup as ScriptSetup);
+    await host.navigate(id, url);
+  }
   await sleep(150);
   const unsettled = await settle(id);
   const now = host.tab(id)?.url ?? url;
@@ -2228,11 +2331,9 @@ const PAGE_NO_TARGET = ["press", "insert", "back", "forward"];
 async function pageTool(args: Args): Promise<string> {
   // Needs no tab: the writes sent since a mark, on tabs in scope.
   if (args.op === "writes") return pageWrites(args);
-  // The script ended: the sizes it set come off its tabs.
+  // The script ended, or was stopped: what it set comes off its tabs.
   if (args.op === "unsize") {
-    const sized = scriptSized.get(clientOf(args));
-    scriptSized.delete(clientOf(args));
-    for (const id of sized ?? []) await unemulate(id).catch(() => {});
+    await endScript(clientOf(args));
     return "{}";
   }
   // A script's page.goto(url) to another site than the active tab's (or with
@@ -2310,7 +2411,13 @@ async function pageTool(args: Args): Promise<string> {
       if (args.kind === "click") {
         const count = Math.min(Math.max(Math.round(num(args.clickCount, 1)), 1), 3);
         for (let c = 1; c <= count; c++) {
-          events.push({ type: "mousePressed", ...at(), buttons: m.buttons | bit, button, clickCount: c });
+          events.push({
+            type: "mousePressed",
+            ...at(),
+            buttons: m.buttons | bit,
+            button,
+            clickCount: c,
+          });
           events.push({ type: "mouseReleased", ...at(), button, clickCount: c });
         }
       } else if (args.kind === "down") {
@@ -2376,6 +2483,10 @@ async function pageTool(args: Args): Promise<string> {
       scriptSized.set(clientOf(args), mine.add(tab.id));
       return out({});
     }
+    case "setup":
+      await showTab(tab);
+      await applySetup(tab.id, clientOf(args), args.setup as ScriptSetup);
+      return out({});
     case "cookies": {
       // context().cookies(): the tab's own URL's cookies (httpOnly ones too), nothing wider.
       const url = (host.tab(tab.id) ?? tab).url;
@@ -2396,6 +2507,7 @@ async function pageTool(args: Args): Promise<string> {
         throw new Error(`goto only takes URLs in your scope: ${host.scope}.`);
       }
       await showTab(tab);
+      if (args.setup) await applySetup(tab.id, clientOf(args), args.setup as ScriptSetup);
       // The same page again (the usual "run it again" after a fix): reload
       // past the cache, or the old script runs and the fix looks broken.
       // Another #route of it goes there first, or the reload lands on the old route.
@@ -2571,8 +2683,16 @@ ${note}`;
       return evalTool(args);
     case "wait_for":
       return waitForTool(args);
-    case "mock":
-      return host.mock(resolveTab(args.tab), args);
+    case "mock": {
+      const tab = resolveTab(args.tab);
+      const text = await host.mock(tab, args);
+      const id = args.script ? /^Added mock (\w+)/.exec(text)?.[1] : undefined;
+      if (id) {
+        const mine = scriptMocks.get(clientOf(args)) ?? [];
+        scriptMocks.set(clientOf(args), [...mine, { tab, id }]);
+      }
+      return text;
+    }
     case "recording":
       if (!host.recording)
         throw new Error(
@@ -2674,6 +2794,7 @@ export function startSession(): void {
 /** The last agent left: the next one gets the whole story again. */
 export function endSession(): void {
   connectedAt = null;
+  void endAllScripts();
   cursors.clear();
   // Ids aren't reused, so the views of agents that left are dead weight.
   snapshots.clear();

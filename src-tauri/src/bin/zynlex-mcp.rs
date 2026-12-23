@@ -7,7 +7,7 @@
 
 use rquickjs::{CatchResultExt, Context, Function, Promise, Runtime};
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::rc::Rc;
@@ -186,7 +186,8 @@ fn run_script(pipe: &mut Option<Pipe>, client: &str, args: &Value) -> (bool, Str
     let host: Host = Rc::new(RefCell::new(move |tool: &str, args: &Value| {
         relay(&mut relay_pipe.borrow_mut(), &client, tool, args)
     }));
-    let result = script_in(host, code, args["tab"].as_str().unwrap_or(""));
+    let tab = args["tab"].as_str().unwrap_or("");
+    let result = script_in(host, code, tab, SCRIPT_LIMIT);
     *pipe = shared.borrow_mut().take();
     result
 }
@@ -194,8 +195,30 @@ fn run_script(pipe: &mut Option<Pipe>, client: &str, args: &Value) -> (bool, Str
 /// What a script's `__host` calls: a ZYNLEX tool by name, answered as (ok, text).
 type Host = Rc<RefCell<dyn FnMut(&str, &Value) -> (bool, String)>>;
 
-fn script_in(host_fn: Host, code: &str, tab: &str) -> (bool, String) {
-    let deadline = Instant::now() + SCRIPT_LIMIT;
+/// Whether a call puts something on a tab that has to come off when the script ends.
+fn leaves_a_mark(tool: &str, args: &Value) -> bool {
+    tool == "mock" || args.get("setup").is_some() || args["op"] == "size"
+}
+
+fn script_in(host_fn: Host, code: &str, tab: &str, limit: Duration) -> (bool, String) {
+    let marked = Rc::new(Cell::new(false));
+    let result = eval_script(host_fn.clone(), code, tab, limit, marked.clone());
+    // Stopped before its own cleanup ran: a tab would stay phone-sized, or its
+    // API blocked, with nothing to show why.
+    if marked.get() {
+        (host_fn.borrow_mut())("page", &json!({ "op": "unsize" }));
+    }
+    result
+}
+
+fn eval_script(
+    host_fn: Host,
+    code: &str,
+    tab: &str,
+    limit: Duration,
+    marked: Rc<Cell<bool>>,
+) -> (bool, String) {
+    let deadline = Instant::now() + limit;
     let Ok(rt) = Runtime::new() else {
         return (false, "Couldn't start the script engine.".into());
     };
@@ -208,11 +231,16 @@ fn script_in(host_fn: Host, code: &str, tab: &str) -> (bool, String) {
         let g = ctx.globals();
         let host = Function::new(ctx.clone(), move |tool: String, args: String| -> String {
             let (ok, text) = if Instant::now() > deadline {
-                (false, format!("The script ran past {}s.", SCRIPT_LIMIT.as_secs()))
+                (false, format!("The script ran past {}s.", limit.as_secs()))
             } else if tool == "script" {
                 (false, "A script can't start another script.".to_string())
             } else {
                 let args = serde_json::from_str(&args).unwrap_or(json!({}));
+                if args["op"] == "unsize" {
+                    marked.set(false);
+                } else if leaves_a_mark(&tool, &args) {
+                    marked.set(true);
+                }
                 (host_fn.borrow_mut())(&tool, &args)
             };
             json!({ "ok": ok, "text": text }).to_string()
@@ -243,7 +271,7 @@ fn script_in(host_fn: Host, code: &str, tab: &str) -> (bool, String) {
             Err(e) => {
                 let msg = e.to_string();
                 return (false, if Instant::now() > deadline {
-                    format!("The script ran past {}s and was stopped.", SCRIPT_LIMIT.as_secs())
+                    format!("The script ran past {}s and was stopped.", limit.as_secs())
                 } else if msg.contains("dead lock") {
                     "The script awaited something that never settles (there's no event loop: use page.waitForTimeout or page.waitForSelector).".into()
                 } else {
@@ -328,13 +356,18 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{handle, opens_app, run_script, script_in, Host};
+    use super::{handle, opens_app, run_script, script_in, Host, SCRIPT_LIMIT};
     use serde_json::{json, Value};
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::time::Duration;
 
     /// A script against a fake ZYNLEX: `page` answers by op; every call is logged.
     fn on_fake_page(code: &str, writes: usize) -> (bool, String, Vec<String>) {
+        within(SCRIPT_LIMIT, code, writes)
+    }
+
+    fn within(limit: Duration, code: &str, writes: usize) -> (bool, String, Vec<String>) {
         let log = Rc::new(RefCell::new(Vec::<String>::new()));
         let seen = log.clone();
         let host: Host = Rc::new(RefCell::new(move |tool: &str, args: &Value| {
@@ -369,7 +402,7 @@ mod tests {
                 _ => (true, r#"{"dialog":null}"#.into()),
             }
         }));
-        let (ok, text) = script_in(host, code, "");
+        let (ok, text) = script_in(host, code, "", limit);
         let calls = log.borrow().clone();
         (ok, text, calls)
     }
@@ -444,6 +477,23 @@ mod tests {
             Some("unsize"),
             "{calls:?}"
         );
+    }
+
+    /// One that is stopped (endless, or waiting for nothing) leaves no marks either.
+    #[test]
+    fn stopped_script_is_cleaned_up_after() {
+        for setup in [
+            "await page.route('**/api', r => r.abort());",
+            "await page.route('**/api', r => r.fulfill({ status: 503 }));",
+            "await page.setViewportSize({ width: 375, height: 700 });",
+        ] {
+            for end in ["while (true) {}", "await new Promise(() => {});"] {
+                let code = format!("{setup} await page.goto('http://localhost:5173/'); {end}");
+                let (ok, text, calls) = within(Duration::from_millis(400), &code, 0);
+                assert!(!ok, "{text}");
+                assert_eq!(calls.last().map(String::as_str), Some("unsize"), "{code}");
+            }
+        }
     }
 
     /// Scripts that never reach a page, so no test talks to a running ZYNLEX.

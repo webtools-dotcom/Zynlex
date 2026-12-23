@@ -574,6 +574,18 @@ export async function setMockRules(rulesByTab: Record<string, MockRule[]>): Prom
   await invoke<void>("browser_set_mock_rules", { rulesByTab });
 }
 
+// ─── Ad blocking (adblock.rs) ───────────────────────────────────────
+
+/** Resolves once blocking is in effect; rejects if the filter lists can't be fetched. */
+export async function setAdblock(all: boolean, sites: Record<string, boolean>): Promise<void> {
+  await invoke<void>("browser_set_adblock", { all, sites });
+}
+
+/** A request was blocked on a tab. */
+export function onBlocked(callback: (tabId: string) => void): Promise<UnlistenFn> {
+  return listen<{ tabId: string }>("browser://blocked", (e) => callback(e.payload.tabId));
+}
+
 // ─── Focus ───────────────────────────────────────────────────────────
 
 /**

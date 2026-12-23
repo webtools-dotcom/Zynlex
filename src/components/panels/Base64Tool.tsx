@@ -71,7 +71,7 @@ export function Base64Tool() {
           <button
             key={m}
             onClick={() => setMode(m)}
-            className="flex-1 h-8 text-sm border rounded-[4px] capitalize transition-colors"
+            className="flex-1 h-8 text-sm border rounded-md capitalize transition-colors"
             style={{
               background:
                 mode === m
@@ -104,10 +104,7 @@ export function Base64Tool() {
 
       {/* Input label */}
       <div className="flex items-center justify-between">
-        <span
-          className="text-xs uppercase tracking-widest"
-          style={{ color: "var(--color-text-muted)" }}
-        >
+        <span className="text-xs" style={{ color: "var(--color-text-muted)" }}>
           Input
         </span>
         <span className="text-xs" style={{ color: "var(--color-text-disabled)" }}>
@@ -127,10 +124,7 @@ export function Base64Tool() {
 
       {/* Output label */}
       <div className="flex items-center justify-between">
-        <span
-          className="text-xs uppercase tracking-widest"
-          style={{ color: "var(--color-text-muted)" }}
-        >
+        <span className="text-xs" style={{ color: "var(--color-text-muted)" }}>
           Output
         </span>
         <span className="text-xs" style={{ color: "var(--color-text-disabled)" }}>

@@ -152,6 +152,63 @@ describe("headless engine", () => {
     expect(await runTool("mock", { action: "list" })).toMatch(/No mocks/);
   });
 
+  it("aborts, emulates dark mode and runs init scripts before the page, until the script ends", async () => {
+    const script = (code: string) =>
+      runScript(code, "", (tool, args) =>
+        runTool(tool, args).then(
+          (t): [boolean, string] => [true, t],
+          (e): [boolean, string] => [false, e instanceof Error ? e.message : String(e)],
+        ),
+      );
+    const read = `return [await page.textContent('#orders'), await page.textContent('#boot')].join(' | ')`;
+    // Headless follows the machine's own theme: emulate the other one, so it shows.
+    const dark = await runTool("eval", { code: "matchMedia('(prefers-color-scheme: dark)').matches" });
+    const [own, other] = dark === "true" ? ["dark", "light"] : ["light", "dark"];
+    const setup = `await page.route('**/api/orders', r => r.abort());
+       await page.emulateMedia({ colorScheme: '${other}' });
+       await page.addInitScript((v) => { window.seed = v; }, 'seeded');`;
+    // On the open tab, then (another origin: localhost) on a tab the goto opens.
+    for (const url of [app.url, app.url.replace("127.0.0.1", "localhost")]) {
+      const [ok, text] = await script(
+        `${setup} await page.goto(${JSON.stringify(url)});
+         const near = await page.evaluate(() => fetch('/api/orders/1').then((r) => r.status));
+         const seen = [await page.textContent('#orders'), await page.textContent('#boot')].join(' | ');
+         return near + ' ' + seen;`,
+      );
+      expect(ok, text).toBe(true);
+      // Exactly that URL: /api/orders/1 still reached the server.
+      expect(text).toContain(`404 error TypeError | seeded ${other}`);
+      // All of it ended with the script.
+      const [, after] = await script(`await page.goto(${JSON.stringify(url)}); ${read}`);
+      expect(after).toContain(`2 orders | none ${own}`);
+    }
+    // Stopped halfway (it waits for nothing), it leaves nothing behind either.
+    const [done, why] = await script(
+      `${setup} await page.route('**/api/orders/1', r => r.fulfill({ status: 503 }));
+       await page.goto(${JSON.stringify(app.url)}); await new Promise(() => {});`,
+    );
+    expect(done).toBe(false);
+    expect(why).toContain("never settles");
+    expect(await runTool("mock", { action: "list" })).toMatch(/No mocks/);
+    const [, clean] = await script(`await page.goto(${JSON.stringify(app.url)}); ${read}`);
+    expect(clean).toContain(`2 orders | none ${own}`);
+    const [ok, text] = await script(
+      `await page.route('**/api/x', (r) => r.request().method() === 'POST' ? r.abort() : r.continue());`,
+    );
+    expect(ok).toBe(false);
+    expect(text).toContain("blocks every method");
+  });
+
+  it("lists a request that got no response in network, with failed too", async () => {
+    await runTool("eval", { code: "await fetch('http://nope.invalid/x').catch(() => 0)" });
+    for (const args of [{ failed: true }, {}, { match: "nope.invalid" }]) {
+      expect(await runTool("network", args)).toMatch(
+        /No response:\n {2}net::ERR_NAME_NOT_RESOLVED http:\/\/nope\.invalid\/x/,
+      );
+    }
+    expect(await runTool("network", { failed: true, match: "other" })).not.toMatch(/No response/);
+  });
+
   it("emulates a phone and takes a screenshot", async () => {
     const vp = await runTool("viewport", { device: "iPhone 16" });
     expect(vp).toMatch(/iPhone 16/);

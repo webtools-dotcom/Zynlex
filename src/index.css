@@ -6,22 +6,22 @@
 /* ── ZYNLEX Design Tokens ────────────────────────────────── */
 @theme {
   /* Surface layers — warm ivory (2b) */
-  --color-base:     #0b0b0a;
-  --color-surface:  #100f0d;
-  --color-elevated: #17150f;
-  --color-hover:    #211f18;
-  --color-active:   #26251f;
+  --color-base:     #0f0e0d;
+  --color-surface:  #161513;
+  --color-elevated: #1c1a17;
+  --color-hover:    #211f1b;
+  --color-active:   #2a2723;
 
   /* Borders */
-  --color-border:        #26251f;
-  --color-border-subtle: #1c1b16;
+  --color-border:        #2a2824;
+  --color-border-subtle: #1e1c19;
 
   /* Text */
-  --color-text-primary:   #e8e6e0;
-  --color-text-secondary: #b8b6ae;
-  --color-text-muted:     #8a887f;
-  --color-text-disabled:  #57564e;
-  --color-text-inverse:   #100f0d;
+  --color-text-primary:   #ece9e2;
+  --color-text-secondary: #c4c0b6;
+  --color-text-muted:     #a19d93;
+  --color-text-disabled:  #7f7b71;
+  --color-text-inverse:   #0f0e0d;
 
   /* Accent (interaction only) */
   --color-accent:       #dcd3c4;
@@ -29,37 +29,36 @@
   --color-accent-dim:   rgba(220, 211, 196, 0.1);
 
   /* Server liveness */
-  --color-live:      #22c55e;
-  --color-dead:      #ef4444;
-  --color-warn:      #f59e0b;
-  --color-live-glow: rgba(34, 197, 94, 0.35);
+  --color-live:      #6fbf86;
+  --color-dead:      #f0806c;
+  --color-warn:      #e0b15e;
+  --color-live-glow: rgba(111, 191, 134, 0.35);
 
   /* HTTP method colors */
-  --color-method-get:     #22c55e;
-  --color-method-post:    #f59e0b;
-  --color-method-put:     #60a5fa;
-  --color-method-delete:  #ef4444;
-  --color-method-patch:   #a78bfa;
-  --color-method-head:    #71717a;
-  --color-method-options: #71717a;
+  --color-method-get:     #6fbf86;
+  --color-method-post:    #e0b15e;
+  --color-method-put:     #7fb0f0;
+  --color-method-delete:  #f0806c;
+  --color-method-patch:   #b79bf0;
+  --color-method-head:    #a19d93;
+  --color-method-options: #a19d93;
 
   /* HTTP status colors */
-  --color-status-2xx: #22c55e;
-  --color-status-3xx: #f59e0b;
-  --color-status-4xx: #ef4444;
-  --color-status-5xx: #c084fc;
+  --color-status-2xx: #6fbf86;
+  --color-status-3xx: #e0b15e;
+  --color-status-4xx: #f0806c;
+  --color-status-5xx: #d08bf0;
 
   /* Console severity — the tab error badge and Console panel only. */
-  --color-console-error: #ef4444;
-  --color-console-warn:  #f59e0b;
+  --color-console-error: #f0806c;
+  --color-console-warn:  #e0b15e;
 
   /* Production environment marker — the env switcher and toolbar edge only. */
   --color-env-prod: #ef4444;
 
   /* Typography */
-  --font-ui:      "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-  --font-mono:    "JetBrains Mono", "Fira Code", ui-monospace, monospace;
-  --font-display: "Space Grotesk", "Inter", "system-ui", sans-serif;
+  --font-ui:      "Geist Variable", system-ui, sans-serif;
+  --font-mono:    "Geist Mono Variable", ui-monospace, monospace;
 
   /* Type scale — rem, so root font-size drives density.
      NB: no "base" step — --color-base already claims that utility name. */
@@ -82,8 +81,8 @@
   --spacing-row-xl:  44px;
 
   /* Radius */
-  --radius-sm: 3px;
-  --radius-md: 6px;
+  --radius-sm: 4px;
+  --radius-md: 7px;
   --radius-lg: 9px;
 
   /* Motion */
@@ -187,7 +186,7 @@
   --rte-radius-sm: var(--radius-md);
   --rte-radius-md: var(--radius-md);
   --rte-font-family: inherit;
-  --rte-font-mono: "JetBrains Mono", "Fira Code", monospace;
+  --rte-font-mono: var(--font-mono);
 }
 
 /* ── ZYNLEX Global Resets ───────────────────────────────────── */
@@ -241,8 +240,8 @@ input, textarea, [contenteditable], .selectable {
   --color-base:     #faf8f3;
   --color-surface:  #f3f0e8;
   --color-elevated: #ece7db;
-  --color-hover:    #e3ddcd;
-  --color-active:   #d6cdb8;
+  --color-hover:    #efebe1;
+  --color-active:   #e5dfd1;
 
   --color-border:        #d6cdb8;
   --color-border-subtle: #e3ddcd;
@@ -250,12 +249,12 @@ input, textarea, [contenteditable], .selectable {
   --color-text-primary:   #26251f;
   --color-text-secondary: #4a473d;
   --color-text-muted:     #6b675a;
-  --color-text-disabled:  #8a887f;
+  --color-text-disabled:  #7a7668;
   --color-text-inverse:   #faf8f3;
 
-  --color-accent:       #a89878;
-  --color-accent-hover: #8f8064;
-  --color-accent-dim:   rgba(168, 152, 120, 0.1);
+  --color-accent:       #7d6c4c;
+  --color-accent-hover: #66583d;
+  --color-accent-dim:   rgba(125, 108, 76, 0.12);
 
   --color-live:      #16a34a;
   --color-dead:      #dc2626;

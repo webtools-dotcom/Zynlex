@@ -1,54 +1,15 @@
 import { useState } from "react";
-import { Plus, Settings, PanelLeft, PanelLeftClose } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspacesStore } from "@/stores/workspaces";
 import { useTabsStore } from "@/stores/tabs";
 import { useBookmarksStore } from "@/stores/bookmarks";
-import { useUIStore } from "@/stores/ui";
 import { closeTabWebview } from "@/services/browser";
 import { getLiveWorkspaceTabIds } from "@/lib/workspaceTabs";
 import { WorkspaceContextMenu } from "./WorkspaceContextMenu";
-import type { Workspace } from "@/types";
 
-interface IconProps {
-  workspace: Workspace;
-  isActive: boolean;
-  tabCount: number;
-  onClick: () => void;
-  onContextMenu: (e: React.MouseEvent) => void;
-}
-
-function WorkspaceIcon({ workspace, isActive, tabCount, onClick, onContextMenu }: IconProps) {
-  return (
-    <button
-      onClick={onClick}
-      onContextMenu={onContextMenu}
-      title={`${workspace.name} (${tabCount} tab${tabCount !== 1 ? "s" : ""})`}
-      style={{
-        backgroundColor: isActive ? "var(--color-accent-dim)" : "transparent",
-        borderLeft: isActive ? `2px solid ${workspace.color}` : "2px solid transparent",
-      }}
-      className={cn(
-        "relative w-9 h-9 rounded-[4px] flex items-center justify-center",
-        "text-sm font-semibold transition-colors duration-80",
-        "hover:opacity-90 select-none",
-        !isActive && "hover:bg-[var(--color-hover)]",
-      )}
-    >
-      <span style={{ color: isActive ? "var(--color-accent)" : "var(--color-text-muted)" }}>
-        {workspace.icon || workspace.name.charAt(0).toUpperCase()}
-      </span>
-      {tabCount > 0 && !isActive && (
-        <span
-          className="absolute -top-1 -right-1 w-5 h-5 rounded-full text-micro flex items-center justify-center font-bold leading-none"
-          style={{ background: "var(--color-elevated)", color: "var(--color-text-primary)" }}
-        >
-          {tabCount > 9 ? "9+" : tabCount}
-        </span>
-      )}
-    </button>
-  );
-}
+const row =
+  "w-full h-8 px-2.5 flex items-center gap-2.5 rounded-md text-left text-sm transition-colors hover:bg-[var(--color-hover)]";
 
 interface ContextMenuState {
   workspaceId: string;
@@ -68,14 +29,12 @@ export function WorkspaceSwitcher() {
   const tabs = useTabsStore((s) => s.tabs);
   const closeTab = useTabsStore((s) => s.closeTab);
   const clearForWorkspace = useBookmarksStore((s) => s.clearForWorkspace);
-  const sidebarOpen = useUIStore((s) => s.sidebarOpen);
-  const toggleSidebar = useUIStore((s) => s.toggleSidebar);
-  const toggleSettingsPanel = useUIStore((s) => s.toggleSettingsPanel);
+  const [open, setOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   function handleNew() {
     const n = workspaceOrder.length + 1;
-    createWorkspace(`Project ${n}`);
+    setActiveWorkspace(createWorkspace(`Project ${n}`));
   }
 
   function handleDeleteWorkspace(workspaceId: string) {
@@ -90,63 +49,81 @@ export function WorkspaceSwitcher() {
     deleteWorkspace(workspaceId);
   }
 
+  function openMenu(e: React.MouseEvent, workspaceId: string) {
+    e.preventDefault();
+    setContextMenu({ workspaceId, x: e.clientX, y: e.clientY });
+  }
+
+  const active = workspaces[activeWorkspaceId];
+
   return (
-    <div
-      className="w-14 flex flex-col items-center py-2 gap-1.5 flex-shrink-0 border-r"
-      style={{
-        background: "var(--color-base)",
-        borderColor: "var(--color-border)",
-      }}
-    >
+    <div className="px-2 pt-2 flex-shrink-0">
       <button
-        onClick={toggleSidebar}
-        title={sidebarOpen ? "Collapse Sidebar (Ctrl+B)" : "Expand Sidebar (Ctrl+B)"}
-        aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-        className="w-9 h-9 rounded-[4px] flex items-center justify-center transition-colors text-[var(--color-text-disabled)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-hover)]"
+        type="button"
+        onClick={() => setOpen(!open)}
+        onContextMenu={(e) => openMenu(e, activeWorkspaceId)}
+        aria-expanded={open}
+        title="Workspaces (right-click to rename)"
+        className={cn(row, "font-medium text-[var(--color-text-primary)]")}
       >
-        {sidebarOpen ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />}
+        <span className="flex-1 min-w-0 truncate">{active?.name ?? "Workspace"}</span>
+        <ChevronDown
+          size={14}
+          className={cn(
+            "text-[var(--color-text-muted)] transition-transform",
+            open && "rotate-180",
+          )}
+        />
       </button>
 
-      {workspaceOrder.map((wsId) => {
-        const ws = workspaces[wsId];
-        if (!ws) return null;
-        return (
-          <WorkspaceIcon
-            key={wsId}
-            workspace={ws}
-            isActive={wsId === activeWorkspaceId}
-            tabCount={getLiveWorkspaceTabIds(ws, tabs).length}
-            onClick={() => setActiveWorkspace(wsId)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              setContextMenu({ workspaceId: wsId, x: e.clientX, y: e.clientY });
+      {open && (
+        <div className="max-h-60 overflow-y-auto">
+          {workspaceOrder.map((wsId) => {
+            const ws = workspaces[wsId];
+            if (!ws || wsId === activeWorkspaceId) return null;
+            const tabCount = getLiveWorkspaceTabIds(ws, tabs).length;
+            return (
+              <button
+                key={wsId}
+                type="button"
+                onClick={() => {
+                  setActiveWorkspace(wsId);
+                  setOpen(false);
+                }}
+                onContextMenu={(e) => openMenu(e, wsId)}
+                className={cn(
+                  row,
+                  "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]",
+                )}
+              >
+                <span className="flex-1 min-w-0 truncate">{ws.name}</span>
+                {tabCount > 0 && (
+                  <span
+                    className="font-mono text-xs"
+                    title={`${tabCount} tab${tabCount !== 1 ? "s" : ""}`}
+                  >
+                    {tabCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => {
+              handleNew();
+              setOpen(false);
             }}
-          />
-        );
-      })}
-
-      <div className="flex-1" />
-
-      <button
-        onClick={handleNew}
-        title="New workspace"
-        aria-label="New workspace"
-        className="w-9 h-9 rounded-[4px] flex items-center justify-center transition-colors text-[var(--color-text-disabled)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-hover)]"
-      >
-        <Plus size={16} />
-      </button>
-
-      <div className="mt-auto pb-2">
-        <button
-          onClick={toggleSettingsPanel}
-          className="w-11 h-11 flex items-center justify-center text-[var(--color-text-disabled)] hover:text-[var(--color-text-primary)] rounded-[4px] hover:bg-[var(--color-hover)] transition-colors"
-          style={{ borderTop: "1px solid var(--color-border-subtle)" }}
-          title="Settings (Ctrl+,)"
-          aria-label="Settings"
-        >
-          <Settings size={20} />
-        </button>
-      </div>
+            className={cn(
+              row,
+              "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]",
+            )}
+          >
+            <Plus size={14} />
+            New workspace
+          </button>
+        </div>
+      )}
 
       {contextMenu && workspaces[contextMenu.workspaceId] && (
         <WorkspaceContextMenu

@@ -11,15 +11,18 @@ Tailwind's default scale, so retheming is a one-file change.
 
 ## Color tokens
 
-Current palette is "Warm Ivory": a warm off-black base with a pale ivory accent,
+Current palette is "Ivory refined": a warm off-black base with a pale ivory accent,
 defined once in `src/index.css` and consumed everywhere via `@theme`.
 
 - **Surfaces** — a strict three-layer stack: `base` → `surface` → `elevated`.
+  Tab bar, toolbar, sidebar and status bar are all `base`, one quiet frame
+  around the page; `surface` is for fields (the address bar), and `active` fills
+  the selected item.
   Popovers and the command palette are always `elevated`. Never invert the
   stack.
-- **Accent** (`--color-accent`) — interaction only: focus rings, the active tab
-  underline, active sidebar item border, link/URL text. Never used as a
-  background fill.
+- **Accent** (`--color-accent`) — interaction only: focus rings, drop
+  markers, links and primary buttons. The active tab and other selected items
+  are a filled `--color-active` shape, not an accent line.
 - **Liveness** (`--color-live` / `--color-dead` / `--color-warn`) — reserved for
   server-liveness state only, never reused for generic success/error, so the
   signal stays trustworthy at a glance.
@@ -27,8 +30,8 @@ defined once in `src/index.css` and consumed everywhere via `@theme`.
   Tester, always as colored text against `--color-elevated`, never as a
   background.
 - **Console severity** (`--color-console-error` / `--color-console-warn`) —
-  the tab error badge, the status-bar counts and the Console panel only, as
-  text color.
+  the tab error badge, the sidebar and status-bar counts and the Console panel
+  only, as text color.
 - **Production marker** (`--color-env-prod`) — the environment switcher and
   the toolbar's bottom edge and address-bar outline while the active tab is on
   an environment marked production. Same 1px widths as normal, so the content
@@ -36,9 +39,10 @@ defined once in `src/index.css` and consumed everywhere via `@theme`.
 
 ## Typography
 
-`--font-ui` is JetBrains Mono (the whole chrome, not just data values — this is
-the "terminal instrument" identity), `--font-display` (Space Grotesk) is reserved
-for the HomePage hero heading and its empty-state message only.
+`--font-ui` is Geist, for everything people read. `--font-mono` is Geist Mono, for
+values only: addresses, ports, counts, shortcuts, code. Both are bundled (the CSP
+allows fonts from the app itself only). Labels and headings are sentence case at
+normal letter spacing; no all-caps section titles.
 
 Type scale is rem-based (`--text-micro` through `--text-lg`), so root font-size
 (16px, 14px in compact mode) drives density uniformly. There is deliberately no
@@ -63,7 +67,13 @@ Use `text-[1rem]` where you need that size explicitly.
 └──────────────────────────────────────────────────────────────┘
 ```
 
-Zone boundaries use a single `1px solid var(--color-border)` line. No shadows or
+The sidebar shows the workspace name, the live servers and every tool by name.
+Opening a tool replaces that list; its name at the top goes back. Tools are never
+icon-only there.
+
+Zone boundaries use a single `1px solid var(--color-border-subtle)` line: under the
+toolbar, and beside the sidebar and vertical tabs. The tab bar and the status bar
+have none. No shadows or
 gradients as zone separators.
 
 ## Tauri platform constraints

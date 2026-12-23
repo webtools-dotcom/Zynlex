@@ -26,7 +26,7 @@ function ErrorBadge({ tabId, onActivate }: { tabId: string; onActivate: () => vo
       }}
       title={`${parts.join(", ")} — open Console`}
       aria-label={`${parts.join(", ")}. Open Console`}
-      className="flex-shrink-0 px-1 h-4 rounded-[2px] text-micro leading-4 font-medium tabular-nums hover:bg-[var(--color-active)]"
+      className="flex-shrink-0 px-1 h-4 rounded-sm text-micro leading-4 font-medium tabular-nums hover:bg-[var(--color-active)]"
       style={{ color: "var(--color-console-error)" }}
     >
       {total > 99 ? "99+" : total}
@@ -50,7 +50,7 @@ function AgentMark({ tabId }: { tabId: string }) {
       }}
       title={label}
       aria-label={label}
-      className="flex-shrink-0 w-4 h-4 rounded-[2px] flex items-center justify-center text-[var(--color-text-disabled)] hover:text-[var(--color-text-muted)] hover:bg-[var(--color-active)]"
+      className="flex-shrink-0 w-4 h-4 rounded-sm flex items-center justify-center text-[var(--color-text-disabled)] hover:text-[var(--color-text-muted)] hover:bg-[var(--color-active)]"
     >
       <Bot size={11} strokeWidth={2} />
     </button>
@@ -66,7 +66,7 @@ interface TabItemProps {
   onPointerDown: (e: React.PointerEvent) => void;
   isDropTarget: boolean;
   isDragging: boolean;
-  /** Left-column layout: full-width row, accent on the left edge instead of the bottom. */
+  /** Left-column layout: full-width rows. */
   vertical?: boolean;
 }
 
@@ -120,57 +120,32 @@ export function TabItem({
       onContextMenu={onContextMenu}
       onPointerDown={onPointerDown}
       className={cn(
-        "group relative flex items-center gap-1.5",
+        "group relative flex items-center gap-2 h-8 rounded-md",
         "cursor-grab select-none flex-shrink-0 transition-colors",
-        vertical
-          ? "w-full h-9 px-2 border-l-2 border-b"
-          : "min-w-[100px] max-w-[200px] h-[40px] px-3 border-b-2 border-r border-l-2 border-t-2",
+        vertical ? "w-full px-2.5" : "min-w-[72px] max-w-[200px] pl-3 pr-1.5",
         isDragging && "opacity-40",
         isActive
-          ? "bg-[var(--color-base)] text-[var(--color-text-primary)]"
-          : "bg-transparent text-[var(--color-text-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-text-secondary)]",
+          ? "bg-[var(--color-active)] text-[var(--color-text-primary)] font-medium"
+          : "text-[var(--color-text-muted)] hover:bg-[var(--color-hover)] hover:text-[var(--color-text-primary)]",
       )}
+      // Where a dragged tab lands: before this one.
       style={
-        vertical
-          ? {
-              // Left edge carries the active/selected accent; the bottom hairline
-              // becomes the drop indicator, since drops are vertical here.
-              borderLeftColor: isActive ? "var(--color-accent)" : "transparent",
-              borderBottomColor: isDropTarget
-                ? "var(--color-accent)"
-                : "var(--color-border-subtle)",
-            }
-          : {
-              borderBottomColor: isDropTarget
-                ? "var(--color-accent)"
-                : isActive
-                  ? "var(--color-accent)"
-                  : "transparent",
-              borderRightColor: "var(--color-border-subtle)",
-              borderLeftColor: isDropTarget ? "var(--color-accent)" : "transparent",
-              borderTopColor: isDropTarget ? "var(--color-accent)" : "transparent",
-            }
+        isDropTarget
+          ? { boxShadow: `inset ${vertical ? "0 2px" : "2px 0"} 0 var(--color-accent)` }
+          : undefined
       }
     >
-      {/* Favicon */}
-      <div className="w-4 h-4 flex-shrink-0 flex items-center justify-center">
-        {tab.favicon && !faviconError ? (
-          <img
-            src={tab.favicon}
-            alt=""
-            className="w-4 h-4 object-contain"
-            onError={() => setFaviconError(true)}
-          />
-        ) : (
-          <div
-            className="w-4 h-4 rounded-[3px] flex-shrink-0"
-            style={{ background: "var(--color-hover)" }}
-          />
-        )}
-      </div>
+      {tab.favicon && !faviconError && (
+        <img
+          src={tab.favicon}
+          alt=""
+          className="w-4 h-4 flex-shrink-0 object-contain"
+          onError={() => setFaviconError(true)}
+        />
+      )}
 
       {/* Title */}
-      <span className="flex-1 min-w-0 text-md font-medium leading-none truncate">
+      <span className="flex-1 min-w-0 text-sm truncate">
         {tab.isLoading ? "Loading…" : tab.title || "New Tab"}
       </span>
 
@@ -192,7 +167,7 @@ export function TabItem({
           data-tab-close="true"
           aria-label="Close tab"
           className={cn(
-            "flex-shrink-0 w-5 h-5 rounded-[2px] flex items-center justify-center",
+            "flex-shrink-0 w-5 h-5 rounded-sm flex items-center justify-center",
             "transition-colors text-[var(--color-text-disabled)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-active)]",
             isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100",
           )}

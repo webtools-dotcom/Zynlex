@@ -41,6 +41,22 @@ const __applySize = () => {
   __op("size", { width: s.width, height: s.height });
   __sized = true;
 };
+// addInitScript, route.abort and emulateMedia: the whole of it goes to the tab
+// each time. Set before the first goto, it travels with that goto, so it's in
+// place before the page's own code runs, on whichever tab the goto lands.
+const __setup = { init: [], block: [], media: null };
+let __setupDirty = false;
+let __setupUsed = false;
+let __mocked = false;
+const __applySetup = () => {
+  __setupDirty = false;
+  __op("setup", { setup: __setup });
+};
+const __setupChanged = () => {
+  __setupDirty = true;
+  __setupUsed = true;
+  if (__went) __applySetup();
+};
 const __op = (op, args) => {
   if (__writesFrom === null) {
     __writesFrom = -1;
@@ -49,6 +65,7 @@ const __op = (op, args) => {
     } catch {}
   }
   if (__size && op !== "goto") __applySize();
+  if (__setupDirty && op !== "goto") __applySetup();
   __used = true;
   const text = __call("page", __withTab(Object.assign({}, args, { op })));
   let r;
@@ -497,9 +514,35 @@ function __frame(prefix, info = {}) {
   });
 }
 
+/**
+ * A route glob (`**` already `*`) as the URLPatterns Chromium blocks by. A
+ * leading `*\/` is any origin and any folder, so it takes one pattern with
+ * nothing in between, one with folders, and one where the next part is a host
+ * (`**\/*.ads.com/**`).
+ */
+const __blockPatterns = (glob) => {
+  const esc = (s) => s.replace(/[\\+(){}:?]/g, "\\$&");
+  const full = /^([a-z*][a-z0-9+.*-]*:\/\/[^/]+)(\/.*)?$/i.exec(glob);
+  if (full) return [full[1] + esc(full[2] ?? "/")];
+  if (!glob.startsWith("*")) return [`*://${glob}`];
+  if (!glob.startsWith("*/")) return [`*://*:*/${esc(glob)}`];
+  const rest = glob.slice(2);
+  const host = /^([^/]*\.[^/]*)(\/.*)$/.exec(rest);
+  return [
+    `*://*:*/${esc(rest)}`,
+    `*://*:*/*/${esc(rest)}`,
+    ...(host ? [`*://${host[1]}:*${esc(host[2])}`] : []),
+  ];
+};
+
 const __routes = [];
 const __unroute = (r) => {
   __routes.splice(__routes.indexOf(r), 1);
+  if (r.block) {
+    __setup.block = __setup.block.filter((b) => !r.block.includes(b));
+    __setupChanged();
+    return;
+  }
   try {
     __call("mock", __withTab({ action: "remove", id: r.id }));
   } catch {}
@@ -513,7 +556,8 @@ async function __mouse(kind, args) {
 
 const page = Object.assign(__scope(""), {
   async goto(url) {
-    const r = __op("goto", { url });
+    __setupDirty = false;
+    const r = __op("goto", { url, setup: __setupUsed ? __setup : undefined });
     __did(`goto ${String(r.url || url).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]+/i, "") || "/"}`);
     __went = true;
     __applySize();
@@ -622,7 +666,8 @@ const page = Object.assign(__scope(""), {
    * Becomes a mock rule (the same as the mock tool's, shown in the developer's
    * panel) that lasts until the script ends. The handler runs once, now, to
    * learn its answer, so it can't depend on a request's body or headers; a
-   * handler that reads request().method() runs once per method.
+   * handler that reads request().method() runs once per method. abort() blocks
+   * the URL in the browser instead, for every method.
    */
   async route(url, handler) {
     if (url instanceof RegExp || typeof url === "function") {
@@ -654,7 +699,7 @@ const page = Object.assign(__scope(""), {
           };
         },
         async abort() {
-          throw new Error("route.abort() isn't supported: fulfill with a status like 503 instead.");
+          out = { abort: true };
         },
         async continue() {},
         async fallback() {},
@@ -663,18 +708,29 @@ const page = Object.assign(__scope(""), {
       return { out, readMethod };
     };
     const add = (out, method) => {
-      const text = __call("mock", __withTab(Object.assign({ action: "add", url: p, method }, out)));
+      const text = __call("mock", __withTab(Object.assign({ action: "add", url: p, method, script: true }, out)));
       const id = /mock (\w+)/.exec(text);
       if (id) __routes.push({ url: String(url), id: id[1] });
+      __mocked = true;
+    };
+    const block = () => {
+      const patterns = __blockPatterns(p);
+      __routes.push({ url: String(url), block: patterns });
+      __setup.block = __setup.block.concat(patterns);
+      __setupChanged();
     };
     const first = await answer();
     if (!first.readMethod) {
-      if (first.out) add(first.out);
+      if (first.out) first.out.abort ? block() : add(first.out);
     } else {
-      for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
-        const a = m === "GET" ? first : await answer(m);
-        if (a.out) add(a.out, m);
+      const answers = [["GET", first]];
+      for (const m of ["POST", "PUT", "PATCH", "DELETE"]) answers.push([m, await answer(m)]);
+      const aborted = answers.filter(([, a]) => a.out && a.out.abort).length;
+      if (aborted && aborted < answers.length) {
+        throw new Error("route.abort() blocks every method here, so it can't be for one method alone: fulfill that method with { status: 503 }, or abort without checking request().method().");
       }
+      if (aborted) block();
+      else for (const [m, a] of answers) if (a.out) add(a.out, m);
     }
     __did(`routed ${p}`);
   },
@@ -683,6 +739,32 @@ const page = Object.assign(__scope(""), {
   },
   async unrouteAll() {
     for (const r of __routes.slice()) __unroute(r);
+  },
+  /** Runs before the page's own scripts on every load until the script ends. */
+  async addInitScript(script, arg) {
+    const source = typeof script === "object" && script ? script.content : script;
+    if (source == null) {
+      throw new Error("addInitScript takes a function, a string or { content }: a script here can't read files, so not { path }.");
+    }
+    __setup.init.push(__fnExpr(source, arg));
+    __setupChanged();
+    __did("added an init script");
+  },
+  /** Playwright's: a field left out keeps its value, null turns it off. */
+  async emulateMedia(o = {}) {
+    const now = __setup.media ?? { media: "", features: {} };
+    if (o.media !== undefined) now.media = o.media ?? "";
+    for (const [k, name] of [
+      ["colorScheme", "prefers-color-scheme"],
+      ["reducedMotion", "prefers-reduced-motion"],
+      ["forcedColors", "forced-colors"],
+      ["contrast", "prefers-contrast"],
+    ]) {
+      if (o[k] !== undefined) now.features[name] = o[k] ?? "";
+    }
+    __setup.media = now;
+    __setupChanged();
+    __did("emulated media");
   },
   keyboard: {
     press: (key) => __act("press", null, key),
@@ -725,6 +807,9 @@ const page = Object.assign(__scope(""), {
     async cookies() {
       return __op("cookies").value;
     },
+    addInitScript: (script, arg) => page.addInitScript(script, arg),
+    route: (url, handler) => page.route(url, handler),
+    unroute: (url) => page.unroute(url),
   }),
   async bringToFront() {},
   async close() {},
@@ -778,8 +863,10 @@ function __report(err, value) {
   // A size the script set comes off when it ends, so the next run (or the
   // developer) doesn't find the tab still at phone size.
   // Routes last as long as the script, as they do for a Playwright page.
+  // A script that is stopped never gets here: what runs it sends the unsize.
+  __went = false;
   for (const r of __routes.slice()) __unroute(r);
-  if (__sized) {
+  if (__sized || __setupUsed || __mocked) {
     try {
       __call("page", __withTab({ op: "unsize" }));
     } catch {}

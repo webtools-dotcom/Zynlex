@@ -205,6 +205,7 @@ Before agents could use it, ZYNLEX was the browser for `localhost`, and it still
 - **Console**: each tab's errors and failed requests, with a count on the tab itself so you notice.
 - **Device viewports**: one device at a time, at its real pixel size.
 - **Header rules**: add, override or strip request headers per URL pattern.
+- **Ad and tracker blocking**: off until you turn it on. Turn it on for localhost to see your app the way visitors with an ad blocker do.
 - **API client**: saved collections and cURL import, sent from Rust so page CORS doesn't apply.
 - **Environments**: the same path on local, staging and production in one click. Production is marked red and asks first.
 - **Copy Bug Report**: URL, environment, device, recent errors and a screenshot, ready to paste into an issue.
@@ -214,7 +215,7 @@ Workspaces keep each project's tabs, rules and saved requests apart, `Ctrl+K` fi
 
 It's light: a 4 MB installer because it uses the WebView2 (Chromium) runtime already in Windows, and about a fifth less memory than Chrome at idle. Hidden tabs are suspended and then discarded on timers you set, and `localhost` tabs never are, so hot reload keeps working. [The measurements](docs/performance.md).
 
-No account, no telemetry. The only network call it makes on its own is an update check against this repo's releases.
+No account, no telemetry. The only network call it makes on its own is an update check against this repo's releases, plus the filter lists from easylist.to if you turn on ad blocking.
 
 <details>
 <summary><b>Screenshots</b></summary>

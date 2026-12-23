@@ -50,9 +50,10 @@ export function ConsolePanel() {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--color-border)]">
+      <div className="flex items-center justify-between px-3 py-1">
         <span className="text-micro font-medium text-[var(--color-text-muted)]">
-          {shown.length}/{entries.length} message{entries.length !== 1 ? "s" : ""}
+          {shown.length !== entries.length && `${shown.length} of `}
+          {entries.length} message{entries.length !== 1 ? "s" : ""}
         </span>
         <div className="flex items-center gap-1 text-micro">
           {tabId && (
@@ -77,7 +78,7 @@ export function ConsolePanel() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1 px-2 py-1 border-b border-[var(--color-border)] text-micro">
+      <div className="flex flex-wrap items-center gap-1 px-2 py-1 text-xs">
         {FILTERS.map((f) => (
           <button
             key={f.id}
@@ -90,7 +91,7 @@ export function ConsolePanel() {
           </button>
         ))}
       </div>
-      <div className="px-2 py-1 border-b border-[var(--color-border)]">
+      <div className="px-2 pt-1 pb-2 border-b border-[var(--color-border-subtle)]">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -123,7 +124,7 @@ export function ConsolePanel() {
                   {e.text}
                 </span>
                 {e.count > 1 && (
-                  <span className="shrink-0 px-1 rounded-[2px] text-micro tabular-nums bg-[var(--color-hover)] text-[var(--color-text-muted)]">
+                  <span className="shrink-0 px-1 rounded-sm text-micro tabular-nums bg-[var(--color-hover)] text-[var(--color-text-muted)]">
                     {e.count}
                   </span>
                 )}

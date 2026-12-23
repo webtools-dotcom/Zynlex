@@ -98,7 +98,7 @@ function CollectionsCard() {
   return (
     <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-elevated)] overflow-hidden">
       <div className="flex items-center justify-between px-2 py-1.5 border-b border-[var(--color-border)]">
-        <span className="text-micro font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
+        <span className="text-micro font-medium text-[var(--color-text-muted)]">
           Collections ({requests.length})
         </span>
         <button
@@ -148,7 +148,7 @@ function CollectionsCard() {
             <div key={f.id}>
               <div className="group flex items-center gap-1.5 px-2 py-1 bg-[var(--color-surface)]">
                 <Folder size={11} className="text-[var(--color-text-disabled)] flex-shrink-0" />
-                <span className="text-micro font-semibold tracking-wide text-[var(--color-text-muted)] uppercase truncate flex-1">
+                <span className="text-micro font-semibold text-[var(--color-text-muted)] truncate flex-1">
                   {f.name}
                 </span>
                 <ConfirmButton
@@ -179,13 +179,6 @@ function ApiTesterPanel() {
 
   return (
     <div className="p-2 flex flex-col gap-2">
-      {/* Header */}
-      <div className="flex items-center justify-between px-1">
-        <p className="text-xs font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
-          API Tester
-        </p>
-      </div>
-
       {/* Open button card */}
       <button
         onClick={() => openApiTester()}
@@ -207,9 +200,7 @@ function ApiTesterPanel() {
 
       {/* Method reference cheat sheet */}
       <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-elevated)] p-2">
-        <div className="text-micro font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase mb-1.5">
-          Methods
-        </div>
+        <div className="text-micro font-medium text-[var(--color-text-muted)] mb-1.5">Methods</div>
         <div className="grid grid-cols-2 gap-1">
           {Object.entries(METHOD_COLORS).map(([m, c]) => (
             <div key={m} className="flex items-center gap-1.5 text-xs font-mono">
@@ -225,7 +216,7 @@ function ApiTesterPanel() {
         <div className="flex items-center justify-between px-2 py-1.5 border-b border-[var(--color-border)]">
           <div className="flex items-center gap-1.5">
             <Clock size={12} className="text-[var(--color-text-disabled)]" />
-            <span className="text-micro font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
+            <span className="text-micro font-medium text-[var(--color-text-muted)]">
               Recent ({history.length})
             </span>
           </div>

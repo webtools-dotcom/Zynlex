@@ -65,7 +65,6 @@ interface UIStore {
   toggleSidebar: () => void;
   setSidebarWidth: (w: number) => void;
   setActivePanel: (p: PanelId | null) => void;
-  togglePanel: (p: PanelId) => void;
   openCommandPalette: () => void;
   closeCommandPalette: () => void;
   toggleSettingsPanel: () => void;
@@ -140,10 +139,6 @@ export const useUIStore = create<UIStore>()(
     setActivePanel: (p) =>
       set((s) => {
         s.activePanel = p;
-      }),
-    togglePanel: (p) =>
-      set((s) => {
-        s.activePanel = s.activePanel === p ? null : p;
       }),
     openCommandPalette: () =>
       set((s) => {
@@ -312,8 +307,18 @@ export const isViewportMode = () =>
 export const isApiTesterOpen = () =>
   isOpenFor(useUIStore.getState().apiTesterWsId, getActiveWorkspaceId());
 
-export const useFindOpen = () => isOpenFor(useUIStore((s) => s.findTabId), useActiveTabId());
+export const useFindOpen = () =>
+  isOpenFor(
+    useUIStore((s) => s.findTabId),
+    useActiveTabId(),
+  );
 export const useViewportMode = () =>
-  isOpenFor(useUIStore((s) => s.viewportTabId), useActiveTabId());
+  isOpenFor(
+    useUIStore((s) => s.viewportTabId),
+    useActiveTabId(),
+  );
 export const useApiTesterOpen = () =>
-  isOpenFor(useUIStore((s) => s.apiTesterWsId), useWorkspacesStore((s) => s.activeWorkspaceId));
+  isOpenFor(
+    useUIStore((s) => s.apiTesterWsId),
+    useWorkspacesStore((s) => s.activeWorkspaceId),
+  );

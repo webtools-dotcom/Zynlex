@@ -301,7 +301,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-start justify-center pt-[15vh]"
+      className="fixed inset-0 z-[9999] flex items-start justify-center pt-[14vh]"
       style={{ background: "rgba(0,0,0,0.6)" }}
       onClick={() => useUIStore.getState().closeCommandPalette()}
     >
@@ -309,17 +309,16 @@ export function CommandPalette() {
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-[560px] flex flex-col overflow-hidden rounded-[6px] border"
+        className="w-[600px] max-w-[92vw] flex flex-col overflow-hidden rounded-lg border"
         style={{
           background: "var(--color-elevated)",
           borderColor: "var(--color-border)",
-          boxShadow: "0 25px 50px rgba(0,0,0,0.8)",
           animation: "paletteIn var(--duration-fast) var(--ease-out)",
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="flex items-center h-[44px] px-4 border-b shrink-0"
+          className="flex items-center h-[52px] px-4 border-b shrink-0"
           style={{ borderColor: "var(--color-border)" }}
         >
           <Search size={15} className="text-[var(--color-text-disabled)] shrink-0" />
@@ -334,7 +333,7 @@ export function CommandPalette() {
           />
           {query === "" && (
             <kbd
-              className="px-1.5 py-0.5 text-micro border rounded-[2px]"
+              className="px-1.5 py-0.5 text-micro border rounded-sm"
               style={{
                 background: "var(--color-elevated)",
                 borderColor: "var(--color-border)",
@@ -346,7 +345,7 @@ export function CommandPalette() {
           )}
         </div>
 
-        <div ref={listRef} role="listbox" className="max-h-[320px] overflow-y-auto">
+        <div ref={listRef} role="listbox" className="max-h-[380px] overflow-y-auto p-2">
           {results.length === 0 ? (
             <div className="py-8 text-center text-sm text-[var(--color-text-disabled)]">
               {query ? `No results for "${query}"` : "Start typing to search..."}
@@ -359,7 +358,7 @@ export function CommandPalette() {
               return (
                 <div key={item.id}>
                   {showHeader && (
-                    <div className="px-3 pt-2 pb-0.5 text-micro font-semibold tracking-widest uppercase text-[var(--color-text-disabled)]">
+                    <div className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-[var(--color-text-muted)]">
                       {GROUP_LABELS[item.type]}
                     </div>
                   )}
@@ -367,9 +366,9 @@ export function CommandPalette() {
                     role="option"
                     aria-selected={index === selectedIndex}
                     onClick={() => run(item)}
-                    className={`flex items-center h-8 px-3 gap-3 cursor-pointer transition-colors duration-0 ${
+                    className={`flex items-center h-9 px-2.5 gap-3 rounded-md cursor-pointer transition-colors duration-0 ${
                       index === selectedIndex
-                        ? "bg-[var(--color-accent-dim)]"
+                        ? "bg-[var(--color-active)]"
                         : "hover:bg-[var(--color-hover)]"
                     }`}
                   >

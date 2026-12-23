@@ -1,31 +1,43 @@
 import { useState, useEffect, useCallback, useRef, Suspense, lazy } from "react";
 import {
-  Server,
-  Bookmark,
-  Clock,
   Activity,
-  Code2,
-  KeyRound,
   Binary,
-  FlaskConical,
-  RefreshCw,
-  Globe,
-  Monitor,
-  Shield,
-  Download,
-  Ghost,
-  TerminalSquare,
+  Bookmark,
   Bot,
+  ChevronDown,
+  ChevronLeft,
+  Clock,
+  Code2,
+  Download,
+  FlaskConical,
+  Ghost,
+  Globe,
+  KeyRound,
+  MonitorSmartphone,
+  Pin,
+  RefreshCw,
+  Search,
+  Settings,
+  Shield,
+  TerminalSquare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/stores/ui";
 import { useWorkspacesStore } from "@/stores/workspaces";
 import { useServersStore } from "@/stores/servers";
 import { useTabsStore } from "@/stores/tabs";
+import { useNetworkStore } from "@/stores/network";
+import { useConsoleStore } from "@/stores/console";
+import { useMocksStore } from "@/stores/mocks";
+import { useAgentStore } from "@/stores/agent";
+import { useKeybindingsStore } from "@/stores/keybindings";
+import { chordLabel, COMMANDS_BY_ID, keysFor } from "@/lib/commands";
+import { WorkspaceSwitcher } from "@/components/sidebar/WorkspaceSwitcher";
 import { scanPortsOnce } from "@/hooks/usePortScanner";
 import { openTab } from "@/lib/tabActions";
 import { ViewportControlsPanel } from "@/components/panels/ViewportPanel";
 import { getLiveWorkspaceActiveTabId } from "@/lib/workspaceTabs";
+import { useActiveTabId } from "@/hooks/useActiveScope";
 import type { PanelId } from "@/types";
 
 const BookmarksPanel = lazy(() => import("@/components/sidebar/BookmarksPanel"));
@@ -65,25 +77,140 @@ const AgentActivityPanel = lazy(() =>
 const DownloadsPanel = lazy(() =>
   import("@/components/sidebar/DownloadsPanel").then((m) => ({ default: m.DownloadsPanel })),
 );
-const PANELS: { id: PanelId; Icon: React.ElementType; label: string }[] = [
-  { id: "servers", Icon: Server, label: "Live Servers" },
+interface Tool {
+  id: PanelId;
+  Icon: React.ElementType;
+  label: string;
+}
+
+const TOOLS: Tool[] = [
   { id: "network", Icon: Activity, label: "Network" },
   { id: "console", Icon: TerminalSquare, label: "Console" },
   { id: "inspector", Icon: FlaskConical, label: "Inspector" },
-  { id: "api", Icon: Code2, label: "API Tester" },
-  { id: "headers", Icon: Shield, label: "Header Injection" },
-  { id: "mocks", Icon: Ghost, label: "Mock Responses" },
-  { id: "jwt", Icon: KeyRound, label: "JWT Decoder" },
-  { id: "base64", Icon: Binary, label: "Base64" },
-  { id: "ua", Icon: Globe, label: "User Agent" },
-  { id: "viewport", Icon: Monitor, label: "Viewports" },
+  { id: "api", Icon: Code2, label: "API tester" },
+  { id: "mocks", Icon: Ghost, label: "Mocks" },
+  { id: "viewport", Icon: MonitorSmartphone, label: "Viewports" },
+  { id: "agent", Icon: Bot, label: "Agent" },
+];
+
+const MORE_TOOLS: Tool[] = [
   { id: "bookmarks", Icon: Bookmark, label: "Bookmarks" },
   { id: "history", Icon: Clock, label: "History" },
   { id: "downloads", Icon: Download, label: "Downloads" },
-  { id: "agent", Icon: Bot, label: "Agent Activity" },
+  { id: "headers", Icon: Shield, label: "Request headers" },
+  { id: "ua", Icon: Globe, label: "User agent" },
+  { id: "jwt", Icon: KeyRound, label: "JWT decoder" },
+  { id: "base64", Icon: Binary, label: "Base64" },
 ];
 
-function LiveServersPanel() {
+const row =
+  "w-full h-8 px-2.5 flex items-center gap-2.5 rounded-md text-left text-sm text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-hover)] hover:text-[var(--color-text-primary)]";
+
+/** The number beside a tool; its own component so a busy page re-renders one row. */
+function ToolCount({ id }: { id: PanelId }) {
+  const wsId = useWorkspacesStore((s) => s.activeWorkspaceId);
+  const tabId = useActiveTabId() ?? "";
+  const requests = useNetworkStore((s) => s.entriesByTab[tabId]?.length ?? 0);
+  // Same sum as the badge on the tab.
+  const problems = useConsoleStore((s) => {
+    const counts = s.countsByTab[tabId];
+    return counts ? counts.errors + counts.failed : 0;
+  });
+  const mocks = useMocksStore((s) => s.rulesByWs[wsId]?.filter((r) => r.enabled).length ?? 0);
+  const agents = useAgentStore((s) => s.clients.length);
+
+  if (id === "agent") {
+    return agents ? (
+      <span
+        role="img"
+        aria-label="Connected"
+        title="Connected"
+        className="w-[7px] h-[7px] rounded-full bg-[var(--color-live)]"
+      />
+    ) : null;
+  }
+  const count = { network: requests, console: problems, mocks }[id as string] ?? 0;
+  if (!count) return null;
+  return (
+    <span
+      className={cn(
+        "font-mono text-xs",
+        id === "console" ? "text-[var(--color-console-error)]" : "text-[var(--color-text-muted)]",
+      )}
+    >
+      {count}
+    </span>
+  );
+}
+
+function ToolRow({ tool: { id, Icon, label } }: { tool: Tool }) {
+  return (
+    <button type="button" onClick={() => useUIStore.getState().setActivePanel(id)} className={row}>
+      <Icon size={15} strokeWidth={1.6} className="text-[var(--color-text-muted)]" />
+      <span className="flex-1 min-w-0 truncate">{label}</span>
+      <ToolCount id={id} />
+    </button>
+  );
+}
+
+/** A command as a row, with the shortcut it has now. */
+function CommandRow({
+  id,
+  label,
+  Icon,
+}: {
+  id: "palette.open" | "settings.toggle";
+  label: string;
+  Icon: React.ElementType;
+}) {
+  const overrides = useKeybindingsStore((s) => s.overrides);
+  const cmd = COMMANDS_BY_ID.get(id);
+  if (!cmd) return null;
+  const chord = keysFor(cmd, overrides)[0];
+  return (
+    <button type="button" onClick={() => void cmd.run()} className={row}>
+      <Icon size={15} strokeWidth={1.6} className="text-[var(--color-text-muted)]" />
+      <span className="flex-1 min-w-0 truncate">{label}</span>
+      {chord && (
+        <span className="font-mono text-xs text-[var(--color-text-disabled)]">
+          {chordLabel(chord).join(" ")}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** What the sidebar shows when no tool is open: servers, then every tool by name. */
+function SidebarHome() {
+  const [more, setMore] = useState(false);
+  return (
+    <>
+      <LiveServers />
+      <div className="mx-4 my-2 h-px bg-[var(--color-border-subtle)]" />
+      <nav aria-label="Tools" className="px-2 pb-2">
+        {TOOLS.map((tool) => (
+          <ToolRow key={tool.id} tool={tool} />
+        ))}
+        <button
+          type="button"
+          onClick={() => setMore(!more)}
+          aria-expanded={more}
+          className={cn(row, "text-[var(--color-text-muted)]")}
+        >
+          <ChevronDown
+            size={15}
+            strokeWidth={1.6}
+            className={cn("transition-transform", more && "rotate-180")}
+          />
+          {more ? "Fewer tools" : "More tools"}
+        </button>
+        {more && MORE_TOOLS.map((tool) => <ToolRow key={tool.id} tool={tool} />)}
+      </nav>
+    </>
+  );
+}
+
+function LiveServers() {
   const { servers, isScanning, lastScanAt } = useServersStore();
   const activeWorkspaceId = useWorkspacesStore((s) => s.activeWorkspaceId);
   const [, setTick] = useState(0);
@@ -115,98 +242,58 @@ function LiveServersPanel() {
   }
 
   return (
-    <div className="p-2.5">
-      <div className="flex items-center justify-between px-1 mb-2">
-        <p className="text-micro font-medium tracking-[0.08em] text-[var(--color-text-muted)] uppercase">
-          Live Servers
-        </p>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => void scanPortsOnce()}
-            disabled={isScanning}
-            title="Rescan ports"
-            className={cn(
-              "w-6 h-6 flex items-center justify-center rounded-[3px] transition-colors",
-              isScanning
-                ? "text-[var(--color-text-disabled)] cursor-not-allowed"
-                : "text-[var(--color-text-disabled)] hover:text-[var(--color-text-muted)] hover:bg-[var(--color-hover)] cursor-pointer",
-            )}
-          >
-            <RefreshCw size={12} className={isScanning ? "animate-spin" : ""} />
-          </button>
-          {isScanning && (
-            <span className="text-micro text-[var(--color-text-disabled)] animate-pulse">
-              scanning…
-            </span>
+    <div className="px-2 pt-2">
+      <div className="h-7 pl-2.5 pr-1 flex items-center justify-between">
+        <p className="text-xs text-[var(--color-text-muted)]">Live servers</p>
+        <button
+          type="button"
+          onClick={() => void scanPortsOnce()}
+          disabled={isScanning}
+          title={
+            lastScanAt
+              ? `Rescan ports (last scan ${Math.round((Date.now() - lastScanAt) / 1000)}s ago)`
+              : "Rescan ports"
+          }
+          aria-label="Rescan ports"
+          className={cn(
+            "w-6 h-6 flex items-center justify-center rounded-sm transition-colors text-[var(--color-text-disabled)]",
+            isScanning
+              ? "cursor-not-allowed"
+              : "hover:text-[var(--color-text-primary)] hover:bg-[var(--color-hover)]",
           )}
-          {!isScanning && lastScanAt && (
-            <span className="text-micro text-[var(--color-text-disabled)]">
-              {Math.round((Date.now() - lastScanAt) / 1000)}s ago
-            </span>
-          )}
-        </div>
+        >
+          <RefreshCw size={12} className={isScanning ? "animate-spin" : ""} />
+        </button>
       </div>
 
       {visible.length === 0 ? (
-        <div className="text-center py-4">
-          <p className="text-sm text-[var(--color-text-muted)]">
-            {isScanning ? "Scanning ports..." : "No servers detected"}
-          </p>
-          {!isScanning && (
-            <p className="text-xs text-[var(--color-text-disabled)] mt-1">
-              Start a dev server on localhost
-            </p>
-          )}
-        </div>
+        <p className="px-2.5 py-1.5 text-xs text-[var(--color-text-disabled)]">
+          {isScanning ? "Looking for servers…" : "None running. Start one and it shows up here."}
+        </p>
       ) : (
         visible.map((server) => (
           <button
             key={server.port}
+            type="button"
             onClick={() => openServer(server)}
-            title={`Open ${server.protocol}://localhost:${server.port}`}
-            className="w-full flex items-center gap-2 px-3 h-8 rounded-[4px] text-left group hover:bg-[var(--color-hover)] transition-colors mb-0.5 cursor-pointer"
+            title={`Open ${server.protocol}://localhost:${server.port}${server.isAlive ? "" : " (stopped)"}`}
+            className={row}
           >
             {/* Liveness dot — the signature */}
             <span
-              className="w-2 h-2 rounded-full shrink-0"
+              className="w-[7px] h-[7px] mx-1 rounded-full shrink-0"
               style={{
                 backgroundColor: server.isAlive
                   ? "var(--color-live)"
                   : "var(--color-text-disabled)",
-                boxShadow: server.isAlive ? "0 0 6px var(--color-live-glow)" : "none",
                 animation: server.isAlive ? "live-pulse 3s infinite" : "none",
               }}
             />
-
-            {/* Port + label */}
-            <span className="flex-1 min-w-0">
-              <span className="text-sm font-[var(--font-mono)] font-medium text-[var(--color-text-muted)] group-hover:text-[var(--color-text-primary)] transition-colors tabular-nums">
-                :{server.port}
-              </span>
-              {(server.label || server.title) && (
-                <span className="text-xs text-[var(--color-text-disabled)] ml-1.5 truncate">
-                  {server.label ?? server.title}
-                </span>
-              )}
+            <span className="flex-1 min-w-0 truncate">
+              {server.label ?? server.title ?? "localhost"}
             </span>
-
-            {server.protocol === "https" && (
-              <span
-                className="text-micro opacity-60 flex-shrink-0"
-                style={{ color: "var(--color-live)" }}
-              >
-                https
-              </span>
-            )}
-
-            {server.isPinned && (
-              <span
-                className="text-micro opacity-60 flex-shrink-0"
-                style={{ color: "var(--color-accent)" }}
-              >
-                •
-              </span>
-            )}
+            {server.isPinned && <Pin size={11} className="shrink-0 text-[var(--color-accent)]" />}
+            <span className="font-mono text-xs text-[var(--color-text-muted)]">:{server.port}</span>
           </button>
         ))
       )}
@@ -232,7 +319,6 @@ export function Sidebar() {
   const sidebarOpen = useUIStore((s) => s.sidebarOpen);
   const sidebarWidth = useUIStore((s) => s.sidebarWidth);
   const activePanel = useUIStore((s) => s.activePanel);
-  const togglePanel = useUIStore((s) => s.togglePanel);
   const setSidebarWidth = useUIStore((s) => s.setSidebarWidth);
   const workspaces = useWorkspacesStore((s) => s.workspaces);
   const activeWorkspaceId = useWorkspacesStore((s) => s.activeWorkspaceId);
@@ -240,7 +326,8 @@ export function Sidebar() {
 
   const ws = workspaces[activeWorkspaceId];
   const activeTabId = getLiveWorkspaceActiveTabId(ws, tabs);
-  const wsName = ws?.name ?? "Workspace";
+  // "servers" is the sidebar's home, and so is no panel at all.
+  const tool = [...TOOLS, ...MORE_TOOLS].find((t) => t.id === activePanel);
 
   const [resizing, setResizing] = useState(false);
   const dragStartRef = useRef({ x: 0, width: 0 });
@@ -280,50 +367,26 @@ export function Sidebar() {
         // while the page snapped at the end. Snapping both together reads as more
         // solid than animating one side of a two-part layout.
         width: sidebarOpen ? sidebarWidth : 0,
-        background: "var(--color-surface)",
-        borderColor: "var(--color-border)",
+        borderColor: "var(--color-border-subtle)",
       }}
     >
-      {/* Header */}
-      <div
-        className="px-3 h-[32px] flex items-center border-b flex-shrink-0"
-        style={{ borderColor: "var(--color-border-subtle)" }}
-      >
-        <span className="text-micro font-medium tracking-[0.08em] text-[var(--color-text-muted)] uppercase">
-          {wsName}
-        </span>
-      </div>
+      {tool ? (
+        <button
+          type="button"
+          onClick={() => useUIStore.getState().setActivePanel("servers")}
+          title="Back to all tools"
+          className="h-8 mx-2 mt-2 mb-1 px-1.5 flex items-center gap-1.5 flex-shrink-0 rounded-md text-left text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-hover)]"
+        >
+          <ChevronLeft size={15} className="text-[var(--color-text-muted)]" />
+          {tool.label}
+        </button>
+      ) : (
+        <WorkspaceSwitcher />
+      )}
 
-      {/* Panel icon nav */}
-      <div
-        // Wraps instead of scrolling sideways: with 15 tools, a scroll strip hid
-        // more than half of them at the default sidebar width.
-        className="flex flex-wrap items-center gap-0.5 px-1.5 py-1 border-b flex-shrink-0"
-        style={{ borderColor: "var(--color-border-subtle)" }}
-      >
-        {PANELS.map(({ id, Icon, label }) => (
-          <button
-            key={id}
-            onClick={() => togglePanel(id)}
-            title={label}
-            aria-label={label}
-            aria-pressed={activePanel === id}
-            className={cn(
-              "w-8 h-8 rounded-[4px] flex items-center justify-center flex-shrink-0 transition-colors",
-              activePanel === id
-                ? "bg-[var(--color-accent-dim)] text-[var(--color-accent)]"
-                : "text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-hover)]",
-            )}
-          >
-            <Icon size={15} strokeWidth={1.5} />
-          </button>
-        ))}
-      </div>
-
-      {/* Panel content */}
-      <div key={activePanel} className="flex-1 overflow-y-auto zynlex-panel-enter">
+      <div key={activePanel} className="flex-1 min-h-0 overflow-y-auto zynlex-panel-enter">
+        {!tool && <SidebarHome />}
         <Suspense fallback={<PanelSkeleton />}>
-          {activePanel === "servers" && <LiveServersPanel />}
           {activePanel === "bookmarks" && <BookmarksPanel />}
           {activePanel === "history" && <HistoryPanel />}
           {activePanel === "downloads" && <DownloadsPanel />}
@@ -340,6 +403,13 @@ export function Sidebar() {
           {activePanel === "agent" && <AgentActivityPanel />}
         </Suspense>
       </div>
+
+      {!tool && (
+        <div className="px-2 pb-2 pt-1 flex-shrink-0">
+          <CommandRow id="palette.open" label="Search everything" Icon={Search} />
+          <CommandRow id="settings.toggle" label="Settings" Icon={Settings} />
+        </div>
+      )}
 
       {/* Resize handle */}
       {sidebarOpen && (

@@ -1,3 +1,5 @@
+mod adblock;
+pub use adblock::*;
 mod console;
 pub use console::*;
 mod find;
@@ -261,14 +263,14 @@ fn create_webview_for_tab(
     let main_window = app.get_window("main").ok_or("main window not found")?;
 
     // Flash colour for the strip a resize exposes before the page repaints it.
-    // Matches the chrome: #0f0f0f dark (tauri.conf.json's window backgroundColor),
+    // Matches the chrome: #0f0e0d dark (tauri.conf.json's window backgroundColor),
     // #faf8f3 light (--color-base in index.css).
     // Auto counts as dark here: it is only the one-frame colour a resize exposes,
-    // and #0f0f0f is what the window itself is painted with (tauri.conf.json).
+    // and #0f0e0d is what the window itself is painted with (tauri.conf.json).
     let flash = if state.preferred_scheme.load(Ordering::SeqCst) == SCHEME_LIGHT {
         tauri::webview::Color(250, 248, 243, 255)
     } else {
-        tauri::webview::Color(15, 15, 15, 255)
+        tauri::webview::Color(15, 14, 13, 255)
     };
 
     // decorations/resizable/inner_size/position are window concepts — a child
@@ -300,6 +302,10 @@ fn create_webview_for_tab(
         builder = builder.additional_browser_args(args);
     }
 
+    // The page a new window is asked for from: decides whether it's an ad. Set
+    // once a page is there, as a navigation may turn out a download or a mailto:.
+    let page_shown = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let page_new_window = page_shown.clone();
     let builder = builder
         .on_navigation(move |nav_url| {
             let scheme = nav_url.scheme();
@@ -323,6 +329,9 @@ fn create_webview_for_tab(
         })
         .on_page_load(move |_webview, payload| match payload.event() {
             PageLoadEvent::Started => {
+                if let Ok(mut page) = page_shown.lock() {
+                    *page = payload.url().to_string();
+                }
                 let _ = app_for_load.emit(
                     "browser://loading",
                     serde_json::json!({
@@ -342,6 +351,17 @@ fn create_webview_for_tab(
             }
         })
         .on_new_window(move |url, _features| {
+            let page = page_new_window
+                .lock()
+                .map(|p| p.clone())
+                .unwrap_or_default();
+            if adblock::should_block(url.as_str(), &page, crate::filter_engine::POPUP) {
+                let _ = app_for_new_window.emit(
+                    "browser://blocked",
+                    serde_json::json!({ "tabId": tab_id_new_window }),
+                );
+                return tauri::webview::NewWindowResponse::Deny;
+            }
             let _ = app_for_new_window.emit(
                 "browser://open-new-tab",
                 serde_json::json!({

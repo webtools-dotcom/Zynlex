@@ -180,7 +180,7 @@ function MetaSubTab() {
               <XCircle size={11} className="text-[var(--color-dead)] shrink-0 mt-0.5" />
             )}
             <span className="text-xs text-[var(--color-text-primary)]">{v.field}</span>
-            <span className="text-micro text-[var(--color-text-disabled)] ml-auto shrink-0">
+            <span className="text-micro text-[var(--color-text-disabled)] ml-auto min-w-0 truncate">
               {v.message}
             </span>
           </div>
@@ -205,15 +205,13 @@ function MetaSubTab() {
         <div className="mb-3">
           <div className="flex items-center gap-1.5 mb-1">
             <Info size={12} className="text-[var(--color-text-muted)]" />
-            <p className="text-xs font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
-              Image Diagnostics
-            </p>
+            <p className="text-xs font-medium text-[var(--color-text-muted)]">Image Diagnostics</p>
           </div>
           <div className="flex items-center gap-1 mb-1">
             <button
               onClick={() => runImageDiag(ogImage)}
               disabled={diagResult?.status === "loading"}
-              className="text-xs bg-[var(--color-accent-dim)] text-[var(--color-accent)] px-1.5 py-0.5 rounded hover:bg-[var(--color-accent)] hover:text-white transition-colors disabled:opacity-50"
+              className="text-xs bg-[var(--color-accent-dim)] text-[var(--color-accent)] px-1.5 py-0.5 rounded hover:bg-[var(--color-accent)] hover:text-[var(--color-text-inverse)] transition-colors disabled:opacity-50"
             >
               {diagResult?.status === "loading" ? "Checking…" : "Run diagnostics"}
             </button>
@@ -244,9 +242,7 @@ function MetaSubTab() {
         <div className="mb-2">
           <div className="flex items-center gap-1.5 mb-1">
             <Globe size={12} className="text-[var(--color-text-muted)]" />
-            <p className="text-xs font-semibold tracking-widest text-[var(--color-text-disabled)] uppercase">
-              Social Previews
-            </p>
+            <p className="text-xs font-medium text-[var(--color-text-muted)]">Social Previews</p>
           </div>
           <div className="space-y-2">
             {(["facebook", "twitter", "linkedin", "discord"] as const).map((p) => (
@@ -268,7 +264,7 @@ function MetaSubTab() {
                 return next;
               })
             }
-            className="flex items-center gap-1 text-xs font-semibold uppercase tracking-widest text-[var(--color-text-muted)] cursor-pointer w-full text-left py-0.5"
+            className="flex items-center gap-1 text-xs font-semibold text-[var(--color-text-muted)] cursor-pointer w-full text-left py-0.5"
           >
             <Code size={12} />
             <span>Structured Data (JSON-LD)</span>
@@ -295,7 +291,7 @@ function MetaSubTab() {
         <div key={group.key} className="mb-2">
           <button
             onClick={() => toggleGroup(group.key)}
-            className="flex items-center gap-1 text-xs font-semibold uppercase tracking-widest text-[var(--color-text-muted)] cursor-pointer w-full text-left py-0.5"
+            className="flex items-center gap-1 text-xs font-semibold text-[var(--color-text-muted)] cursor-pointer w-full text-left py-0.5"
           >
             <span>{collapsedGroups.has(group.key) ? "▸" : "▾"}</span>
             <span>{group.label}</span>
@@ -420,7 +416,7 @@ function CookiesSubTab({ tabId }: { tabId: string }) {
 
       {/* Cookie list */}
       {cookies.length === 0 ? (
-        <p className="text-sm text-[var(--color-text-disabled)] italic text-center py-4">
+        <p className="text-sm text-[var(--color-text-disabled)] text-center py-4">
           No cookies on this page.
         </p>
       ) : (
@@ -493,7 +489,7 @@ function CookiesSubTab({ tabId }: { tabId: string }) {
                 <div className="flex gap-2 mt-1">
                   <button
                     onClick={() => handleSave(cookie, editValue)}
-                    className="text-xs px-2 py-0.5 rounded bg-[var(--color-accent)] text-white cursor-pointer"
+                    className="text-xs px-2 py-0.5 rounded bg-[var(--color-accent)] text-[var(--color-text-inverse)] cursor-pointer"
                   >
                     Save
                   </button>
@@ -538,7 +534,7 @@ function CookiesSubTab({ tabId }: { tabId: string }) {
             <button
               onClick={handleAdd}
               disabled={!addName.trim()}
-              className="text-xs px-2 py-0.5 rounded bg-[var(--color-accent)] text-white disabled:opacity-40 cursor-pointer"
+              className="text-xs px-2 py-0.5 rounded bg-[var(--color-accent)] text-[var(--color-text-inverse)] disabled:opacity-40 cursor-pointer"
             >
               Add
             </button>
@@ -684,7 +680,7 @@ function StorageSubTab({
 
       {/* Items */}
       {items.length === 0 ? (
-        <p className="text-sm text-[var(--color-text-disabled)] italic text-center py-4">
+        <p className="text-sm text-[var(--color-text-disabled)] text-center py-4">
           No items in {storageSubTab === "localStorage" ? "localStorage" : "sessionStorage"}.
         </p>
       ) : (
@@ -732,7 +728,7 @@ function StorageSubTab({
                 <div className="flex gap-2 mt-1">
                   <button
                     onClick={() => handleSave(item.key, editValue)}
-                    className="text-xs px-2 py-0.5 rounded bg-[var(--color-accent)] text-white cursor-pointer"
+                    className="text-xs px-2 py-0.5 rounded bg-[var(--color-accent)] text-[var(--color-text-inverse)] cursor-pointer"
                   >
                     Save
                   </button>
@@ -777,7 +773,7 @@ function StorageSubTab({
             <button
               onClick={handleAdd}
               disabled={!addKey.trim()}
-              className="text-xs px-2 py-0.5 rounded bg-[var(--color-accent)] text-white disabled:opacity-40 cursor-pointer"
+              className="text-xs px-2 py-0.5 rounded bg-[var(--color-accent)] text-[var(--color-text-inverse)] disabled:opacity-40 cursor-pointer"
             >
               Add
             </button>
@@ -900,9 +896,9 @@ export function InspectorPanel() {
   }
 
   const subTabs: { key: InspectorSubTab; label: string }[] = [
-    { key: "meta", label: "META" },
-    { key: "cookies", label: "COOKIES" },
-    { key: "storage", label: "STORAGE" },
+    { key: "meta", label: "Meta" },
+    { key: "cookies", label: "Cookies" },
+    { key: "storage", label: "Storage" },
   ];
 
   return (
@@ -914,7 +910,7 @@ export function InspectorPanel() {
             <button
               key={st.key}
               onClick={() => useInspectorStore.getState().setActiveSubTab(st.key)}
-              className={`text-xs font-semibold uppercase tracking-wide px-2 py-1.5 cursor-pointer transition-colors ${
+              className={`text-xs font-medium capitalize px-2 py-1.5 cursor-pointer transition-colors ${
                 activeSubTab === st.key
                   ? "text-[var(--color-text-primary)] border-b-2 border-[var(--color-accent)]"
                   : "text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"

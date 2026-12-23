@@ -578,7 +578,7 @@ function SaveRequestControl({ p }: { p: BodySharedProps }) {
       <button
         onClick={commit}
         disabled={!name.trim()}
-        className="px-2 h-7 text-xs rounded text-white bg-[var(--color-accent)] hover:opacity-90 disabled:opacity-40"
+        className="px-2 h-7 text-xs rounded text-[var(--color-text-inverse)] bg-[var(--color-accent)] hover:opacity-90 disabled:opacity-40"
       >
         Save
       </button>
@@ -702,7 +702,7 @@ function RequestEditor(p: BodySharedProps) {
             <button
               onClick={p.importCurl}
               disabled={!p.curlInput.trim()}
-              className="w-full h-8 text-xs font-medium rounded text-white bg-[var(--color-accent)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-full h-8 text-xs font-medium rounded text-[var(--color-text-inverse)] bg-[var(--color-accent)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               Import
             </button>
@@ -840,7 +840,7 @@ function HistoryPanel(p: BodySharedProps) {
   return (
     <div className="border-t" style={{ borderColor: "var(--color-border)" }}>
       <div className="flex items-center justify-between px-3 py-1.5">
-        <span className="text-xs font-semibold tracking-wider text-[var(--color-text-disabled)] uppercase flex items-center gap-1">
+        <span className="text-xs font-medium text-[var(--color-text-muted)] flex items-center gap-1">
           <History size={12} /> History
         </span>
         <div className="flex items-center gap-1">
@@ -959,7 +959,7 @@ function TopBar(p: BodySharedProps) {
       <button
         onClick={p.send}
         disabled={p.sending || !p.url.trim()}
-        className="h-9 px-3 text-xs font-medium rounded text-white bg-[var(--color-accent)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
+        className="h-9 px-3 text-xs font-medium rounded text-[var(--color-text-inverse)] bg-[var(--color-accent)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
       >
         {p.sending ? (
           <span className="animate-pulse">Sending…</span>

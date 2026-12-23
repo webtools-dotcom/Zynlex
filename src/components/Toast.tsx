@@ -25,7 +25,7 @@ function ToastItem({ toast }: { toast: ToastData }) {
   return (
     <button
       onClick={() => dismiss(toast.id)}
-      className="flex items-center gap-1.5 h-5 px-2 rounded-[4px] border text-left min-w-0 max-w-[480px]"
+      className="flex items-center gap-1.5 h-5 px-2 rounded-md border text-left min-w-0 max-w-[480px]"
       style={{
         background: c.bg,
         borderColor: c.border,

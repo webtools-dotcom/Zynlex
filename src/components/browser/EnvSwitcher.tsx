@@ -16,7 +16,7 @@ import { useEnvironmentsStore } from "@/stores/environments";
 const EMPTY: Environment[] = [];
 
 const segment =
-  "h-[22px] px-2 text-micro font-medium whitespace-nowrap border-l first:border-l-0 border-[var(--color-border)] transition-colors";
+  "h-[26px] px-2.5 text-xs font-medium whitespace-nowrap rounded-md transition-colors";
 
 export function EnvSwitcher({ wsId, url }: { wsId: string; url: string }) {
   const envs = useEnvironmentsStore((s) => s.rulesByWs[wsId]) ?? EMPTY;
@@ -24,11 +24,7 @@ export function EnvSwitcher({ wsId, url }: { wsId: string; url: string }) {
   if (!current || envs.length < 2) return null;
 
   return (
-    <div
-      role="group"
-      aria-label="Environment"
-      className="flex items-center shrink-0 rounded-[4px] border border-[var(--color-border)] overflow-hidden"
-    >
+    <div role="group" aria-label="Environment" className="flex items-center shrink-0">
       {envs.map((env) => {
         const isCurrent = env.id === current.id;
         const title = `${env.name}: ${displayOrigin(env.origin)}`;

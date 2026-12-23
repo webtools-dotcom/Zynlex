@@ -5,7 +5,7 @@
  * separated by NUL bytes (fd 3 to the browser, fd 4 from it).
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rm } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -160,7 +160,10 @@ export function launch(opts: LaunchOptions = {}): Connection {
   });
   const cleanup = () => {
     proc.kill();
-    setTimeout(() => rmSync(profile, { recursive: true, force: true }), 500).unref();
+    // Windows can hold the folder a while longer. Left behind is better than an
+    // uncaught error, which would end the MCP server.
+    const options = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 };
+    setTimeout(() => rm(profile, options, () => {}), 500).unref();
   };
   const wire = new Wire((m) => toBrowser.write(`${m}\0`), cleanup);
   // A write racing the browser's exit fails with EPIPE: without a listener that

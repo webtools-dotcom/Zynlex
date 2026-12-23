@@ -17,13 +17,15 @@ import { ShortcutsSettings } from "@/components/panels/ShortcutsSettings";
 import { EnvironmentsSettings } from "@/components/panels/EnvironmentsSettings";
 import { SnippetsSettings } from "@/components/panels/SnippetsSettings";
 import { AgentSettings } from "@/components/panels/AgentSettings";
+import { toggleAdblockEverywhere } from "@/lib/adblock";
+import { useAdblockStore } from "@/stores/adblock";
 import { AI_AGENTS_SECTION } from "@/lib/mcpSetup";
 
 function SectionHeader({ children, id }: { children: React.ReactNode; id?: string }) {
   return (
     <div
       id={id}
-      className="text-xs uppercase tracking-wider text-[var(--color-text-disabled)] mt-5 mb-2 pt-4 border-t border-[var(--color-border-subtle)] first:mt-0 first:pt-0 first:border-t-0"
+      className="text-xs text-[var(--color-text-disabled)] mt-5 mb-2 pt-4 border-t border-[var(--color-border-subtle)] first:mt-0 first:pt-0 first:border-t-0"
     >
       {children}
     </div>
@@ -176,12 +178,12 @@ function EngineToggles() {
     <>
       <div className="flex justify-between items-center mt-3">
         <div>
-          <span className="text-sm text-[var(--color-text-muted)] block">
+          <span className="text-sm text-[var(--color-text-primary)] block">
             One process per tab
           </span>
           <span className="text-xs text-[var(--color-text-disabled)] block">
-            Saves ~280 MB with ten tabs. Turns off site isolation (weaker protection between
-            sites): embedded frames run in their tab's process. Tabs stay separate.
+            Saves ~280 MB with ten tabs. Turns off site isolation (weaker protection between sites):
+            embedded frames run in their tab's process. Tabs stay separate.
           </span>
         </div>
         {/* The low-memory model already turns site isolation off. */}
@@ -193,7 +195,7 @@ function EngineToggles() {
       </div>
       <div className="flex justify-between items-center mt-3">
         <div>
-          <span className="text-sm text-[var(--color-text-muted)] block">
+          <span className="text-sm text-[var(--color-text-primary)] block">
             Low-memory process model
           </span>
           <span className="text-xs text-[var(--color-text-disabled)] block">
@@ -217,6 +219,36 @@ function EngineToggles() {
           Restart to apply
         </button>
       )}
+    </>
+  );
+}
+
+function AdblockSettings() {
+  const { all, sites, loading } = useAdblockStore();
+  const own = Object.keys(sites).length;
+  return (
+    <>
+      <div className="flex justify-between items-center">
+        <div>
+          <span className="text-sm text-[var(--color-text-primary)] block">
+            Block ads and trackers
+          </span>
+          <span className="text-xs text-[var(--color-text-disabled)] block">
+            {loading
+              ? "Getting the lists…"
+              : "Everywhere but localhost and your environments. The toolbar shield turns it on or off for any one site."}
+          </span>
+        </div>
+        <CompactToggle
+          label="Block ads and trackers"
+          value={all}
+          onToggle={() => void toggleAdblockEverywhere()}
+        />
+      </div>
+      <span className="text-xs text-[var(--color-text-disabled)] block mt-1">
+        {own > 0 && `${own} ${own === 1 ? "site has its" : "sites have their"} own setting. `}
+        Uses EasyList and EasyPrivacy (easylist.to), downloaded once you turn it on.
+      </span>
     </>
   );
 }
@@ -295,7 +327,7 @@ export function SettingsPanel() {
 
       <div className="flex justify-between items-center mt-3">
         <div>
-          <span className="text-sm text-[var(--color-text-muted)] block">Compact Mode</span>
+          <span className="text-sm text-[var(--color-text-primary)] block">Compact Mode</span>
           <span className="text-xs text-[var(--color-text-disabled)] block">
             Reduce UI chrome size
           </span>
@@ -309,7 +341,7 @@ export function SettingsPanel() {
 
       <div className="flex justify-between items-center mt-3">
         <div>
-          <span className="text-sm text-[var(--color-text-muted)] block">Bookmark Bar</span>
+          <span className="text-sm text-[var(--color-text-primary)] block">Bookmark Bar</span>
           <span className="text-xs text-[var(--color-text-disabled)] block">
             Strip under the toolbar
           </span>
@@ -323,7 +355,7 @@ export function SettingsPanel() {
 
       <div className="flex justify-between items-center mt-3">
         <div>
-          <span className="text-sm text-[var(--color-text-muted)] block">Vertical Tabs</span>
+          <span className="text-sm text-[var(--color-text-primary)] block">Vertical Tabs</span>
           <span className="text-xs text-[var(--color-text-disabled)] block">
             Tab list as a left column
           </span>
@@ -352,6 +384,10 @@ export function SettingsPanel() {
         ))}
       </div>
 
+      {/* ── Ad Blocking ─────────────────────────────────────────────── */}
+      <SectionHeader>Ad Blocking</SectionHeader>
+      <AdblockSettings />
+
       {/* ── Port Scanner ────────────────────────────────────────────── */}
       <SectionHeader>Port Scanner</SectionHeader>
 
@@ -378,7 +414,7 @@ export function SettingsPanel() {
       </span>
 
       <div className="mt-3">
-        <span className="text-sm text-[var(--color-text-muted)] block mb-1">Custom Ports</span>
+        <span className="text-sm text-[var(--color-text-primary)] block mb-1">Custom Ports</span>
         <div className="flex flex-wrap gap-1 mb-1">
           {settings.customPorts.map((p) => (
             <button
@@ -429,7 +465,7 @@ export function SettingsPanel() {
       />
       <div className="flex justify-between items-center mt-3">
         <div>
-          <span className="text-sm text-[var(--color-text-muted)] block">
+          <span className="text-sm text-[var(--color-text-primary)] block">
             Adapt to available memory
           </span>
           <span className="text-xs text-[var(--color-text-disabled)] block">

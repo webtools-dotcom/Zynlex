@@ -289,6 +289,98 @@ unsafe fn try_mock(
     true
 }
 
+/// Answers an ad or tracker request itself, so it never leaves (adblock.rs).
+unsafe fn try_block(
+    app: &tauri::AppHandle,
+    env: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+    webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs,
+    request: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequest,
+    tab_id: &str,
+    uri: &str,
+) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT;
+
+    let mut ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT(0);
+    let _ = args.ResourceContext(&mut ctx);
+    let resource_type = resource_type_name(ctx.0);
+    // The page the user asked for always loads. Nothing here tells it from a
+    // frame's, so ad frames are stopped by `block_ad_frames`.
+    if resource_type == "document" {
+        return false;
+    }
+    let page = pwstr_to_string(|p| {
+        let _ = webview.Source(p);
+    });
+    if !super::adblock::should_block(uri, &page, super::adblock::kind_of(resource_type)) {
+        return false;
+    }
+    let Ok(resp) = env.CreateWebResourceResponse(
+        None,
+        403,
+        windows::core::w!("Blocked by ZYNLEX"),
+        windows::core::w!("X-Zynlex-Blocked: 1"),
+    ) else {
+        return false;
+    };
+    if args.SetResponse(&resp).is_err() {
+        return false;
+    }
+    let _ = app.emit("browser://blocked", serde_json::json!({ "tabId": tab_id }));
+    if NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) > 0 {
+        let _ = app.emit(
+            "browser://network-entry",
+            serde_json::json!({
+                "tabId": tab_id,
+                "method": pwstr_to_string(|p| {
+                    let _ = request.Method(p);
+                }),
+                "url": uri,
+                "statusCode": 403,
+                "reasonPhrase": "Blocked by ZYNLEX",
+                "resourceType": resource_type,
+                "durationMs": 0,
+                "contentLength": 0,
+                "referrer": request_header(request, "Referer").unwrap_or_default(),
+                "headers": [["X-Zynlex-Blocked", "1"]],
+                "bodyId": 0,
+                "bodyTruncated": false,
+            }),
+        );
+    }
+    true
+}
+
+/// Cancels an iframe's navigation to an ad or tracker page.
+unsafe fn block_ad_frames(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    app: tauri::AppHandle,
+    tab_id: String,
+) {
+    let handler =
+        webview2_com::NavigationStartingEventHandler::create(Box::new(move |webview, args| {
+            let (Some(webview), Some(args)) = (webview, args) else {
+                return Ok(());
+            };
+            let uri = pwstr_to_string(|p| {
+                let _ = args.Uri(p);
+            });
+            let page = pwstr_to_string(|p| {
+                let _ = webview.Source(p);
+            });
+            if super::adblock::should_block(&uri, &page, crate::filter_engine::SUBDOCUMENT)
+                && args.SetCancel(true).is_ok()
+            {
+                let _ = app.emit("browser://blocked", serde_json::json!({ "tabId": tab_id }));
+            }
+            Ok(())
+        }));
+    let mut token: i64 = 0;
+    if let Err(e) = core.add_FrameNavigationStarting(&handler, &mut token) {
+        zynlex_log!("[zynlex] FrameNavigationStarting failed: {e:?}");
+    }
+}
+
 fn strip_scheme(s: &str) -> &str {
     match s.find("://") {
         Some(i) => &s[i + 3..],
@@ -465,8 +557,9 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
     let _ = super::with_core(wv, "network capture", move |core| {
         unsafe {
             use webview2_com::Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2_2, COREWEBVIEW2_WEB_RESOURCE_CONTEXT,
+                ICoreWebView2_2, ICoreWebView2_22, COREWEBVIEW2_WEB_RESOURCE_CONTEXT,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT,
             };
             use webview2_com::WebResourceRequestedEventHandler;
             use webview2_com::WebResourceResponseReceivedEventHandler;
@@ -476,13 +569,25 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
             use windows_core::Interface;
             use windows_core::BOOL;
 
-            if let Err(e) = core.AddWebResourceRequestedFilter(
-                windows::core::w!("*"),
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-            ) {
+            // The plain filter misses requests made inside cross-site iframes,
+            // where most ads are; it's for a runtime too old for the other.
+            let all = windows::core::w!("*");
+            let filtered = match core.cast::<ICoreWebView2_22>() {
+                Ok(core22) => core22.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                    all,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT,
+                ),
+                Err(_) => {
+                    core.AddWebResourceRequestedFilter(all, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+                }
+            };
+            if let Err(e) = filtered {
                 zynlex_log!("[zynlex] AddWebResourceRequestedFilter failed: {e:?}");
                 return;
             }
+
+            block_ad_frames(&core, app.clone(), tab_id.clone());
 
             // Needed to build mock responses. A runtime too old for
             // ICoreWebView2_2 simply gets no mocking.
@@ -493,7 +598,7 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
             let app_req = app.clone();
             let tab_id_req = tab_id.clone();
             let req_handler =
-                WebResourceRequestedEventHandler::create(Box::new(move |_webview, args| {
+                WebResourceRequestedEventHandler::create(Box::new(move |webview, args| {
                     let args = match args {
                         Some(a) => a,
                         None => return Ok(()),
@@ -538,6 +643,19 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
                         if let Some(env) = &env {
                             if try_mock(&app_req, env, &args, &request, &tab_id_req, &uri) {
                                 return Ok(());
+                            }
+                            if let Some(webview) = &webview {
+                                if try_block(
+                                    &app_req,
+                                    env,
+                                    webview,
+                                    &args,
+                                    &request,
+                                    &tab_id_req,
+                                    &uri,
+                                ) {
+                                    return Ok(());
+                                }
                             }
                         }
                     }
@@ -679,11 +797,11 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
                         }
                     }
 
-                    // Mocked responses were already logged by try_mock.
-                    if headers
-                        .iter()
-                        .any(|(k, _)| k.eq_ignore_ascii_case("x-zynlex-mock"))
-                    {
+                    // Already logged by try_mock and try_block.
+                    if headers.iter().any(|(k, _)| {
+                        k.eq_ignore_ascii_case("x-zynlex-mock")
+                            || k.eq_ignore_ascii_case("x-zynlex-blocked")
+                    }) {
                         return Ok(());
                     }
 

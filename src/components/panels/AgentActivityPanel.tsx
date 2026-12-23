@@ -42,7 +42,7 @@ function CallRow({ call }: { call: AgentCall }) {
         </span>
       </div>
       {call.why && (
-        <div className="mt-0.5 text-micro italic break-words text-[var(--color-text-muted)]">
+        <div className="mt-0.5 text-micro break-words text-[var(--color-text-muted)]">
           {call.why}
         </div>
       )}

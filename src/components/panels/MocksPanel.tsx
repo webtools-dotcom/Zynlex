@@ -231,7 +231,7 @@ function AddMockForm({
             ? "A mock needs a URL pattern — a catch-all would replace the page itself"
             : undefined
         }
-        className="flex items-center justify-center gap-1 text-micro px-2 py-1 rounded bg-[var(--color-accent-dim)] text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        className="flex items-center justify-center gap-1 text-micro px-2 py-1 rounded bg-[var(--color-accent-dim)] text-[var(--color-accent)] hover:bg-[var(--color-accent)] hover:text-[var(--color-text-inverse)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
       >
         <Plus size={11} /> Add Mock
       </button>
@@ -305,7 +305,7 @@ export function MocksPanel() {
 
       <div className="flex-1 overflow-y-auto">
         {rules.length === 0 ? (
-          <div className="text-micro text-[var(--color-text-muted)] px-3 py-4 italic space-y-2">
+          <div className="text-micro text-[var(--color-text-muted)] px-3 py-4 space-y-2">
             <p>
               Matching requests get this response instead of reaching the network. No proxy, no
               certificate. The first enabled match wins.
@@ -313,7 +313,7 @@ export function MocksPanel() {
             <p>
               Patterns work like header rules: no <code>*</code> means a prefix match, and{" "}
               <code>*</code> is a wildcard. Tip: pick a request in the Network panel and click{" "}
-              <span className="not-italic">Mock this</span> to start from the real response.
+              <span className="font-medium">Mock this</span> to start from the real response.
             </p>
           </div>
         ) : (
