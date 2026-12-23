@@ -14,6 +14,7 @@ It costs the agent less than Playwright MCP, and it's a developer's browser in i
 [![CI](https://github.com/webtools-dotcom/Zynlex/actions/workflows/ci.yml/badge.svg)](https://github.com/webtools-dotcom/Zynlex/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-blue)](https://github.com/webtools-dotcom/Zynlex/releases/latest)
+[![webtools-dotcom/Zynlex MCP server](https://glama.ai/mcp/servers/webtools-dotcom/Zynlex/badges/score.svg)](https://glama.ai/mcp/servers/webtools-dotcom/Zynlex)
 
 <a href="https://webtools-dotcom.github.io/Zynlex/assets/zynlex-receipt.mp4"><img src=".github/assets/agent.gif" alt="The same bug fixed twice by Claude Code, printed as till receipts from real benchmark logs at 12x: with ZYNLEX 9 turns, 199,242 tokens, $0.24; with Playwright MCP 32 turns, 1,124,705 tokens, $0.74. Each Playwright MCP turn costs more than the last." width="880" /></a>
 
