@@ -149,7 +149,7 @@ function DetailTabs({ entry, onClose }: { entry: NetworkLogEntry; onClose: () =>
 
   return (
     <div className="border-t border-[var(--color-border)] bg-[var(--color-surface)] text-micro font-mono">
-      <div className="flex items-center justify-between px-3 py-1 border-b border-[var(--color-border)]">
+      <div className="flex items-center justify-between whitespace-nowrap font-[family-name:var(--font-ui)] px-3 py-1 border-b border-[var(--color-border)]">
         <div className="flex gap-1">
           {(["headers", "body", "copy"] as const).map((t) => (
             <button
