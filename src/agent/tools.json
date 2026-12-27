@@ -32,7 +32,7 @@
     "name": "check"
   },
   {
-    "description": "Open (or switch to) a localhost or granted-environment URL; returns the page and errors.",
+    "description": "Open (or switch to) a URL; returns the page and errors.",
     "inputSchema": {
       "properties": {
         "url": {
@@ -67,12 +67,14 @@
     "name": "snapshot"
   },
   {
-    "description": "Real input on a ref: click, hover, drag (onto `to`), type, select, press, upload. back/forward and accept/dismiss (an open dialog) take no ref. `steps`: several actions in order in one call, stopping at the first that fails. Returns what changed, tabs it opened, new errors.",
+    "description": "Real input on a ref: click, dblclick, rightclick, hover, drag (onto `to`), type, select, press, upload. back/forward and accept/dismiss (an open dialog) take no ref. `steps`: several in order in one call, stopping at the first that fails. Returns what changed, tabs it opened, downloads, new errors.",
     "inputSchema": {
       "properties": {
         "action": {
           "enum": [
             "click",
+            "dblclick",
+            "rightclick",
             "hover",
             "drag",
             "type",
@@ -98,44 +100,8 @@
           "type": "string"
         },
         "steps": {
+          "description": "Each: action, ref, text, to, files as here.",
           "items": {
-            "properties": {
-              "action": {
-                "enum": [
-                  "click",
-                  "hover",
-                  "drag",
-                  "type",
-                  "select",
-                  "press",
-                  "upload",
-                  "back",
-                  "forward",
-                  "accept",
-                  "dismiss"
-                ],
-                "type": "string"
-              },
-              "files": {
-                "description": "Absolute paths.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "ref": {
-                "description": "e12, from snapshot.",
-                "type": "string"
-              },
-              "text": {
-                "description": "type: the new value. select: option value or label. press: a key (Enter, Escape, a letter…) or a shortcut (Control+a). accept: prompt() reply.",
-                "type": "string"
-              },
-              "to": {
-                "description": "e12, from snapshot.",
-                "type": "string"
-              }
-            },
             "required": [
               "action"
             ],
@@ -148,11 +114,10 @@
           "type": "string"
         },
         "text": {
-          "description": "type: the new value. select: option value or label. press: a key (Enter, Escape, a letter…) or a shortcut (Control+a). accept: prompt() reply.",
+          "description": "type: the new value (a date as 2026-12-31). select: option value or label. press: a key or shortcut (Enter, Control+a). accept: prompt() reply.",
           "type": "string"
         },
         "to": {
-          "description": "e12, from snapshot.",
           "type": "string"
         },
         "why": {
@@ -212,14 +177,13 @@
     "name": "network"
   },
   {
-    "description": "PNG of the visible area, one element (`ref`) or the whole page (`full`); returns its path. For layout; `check` is cheaper for errors.",
+    "description": "Picture of the visible area, one element (`ref`) or the whole page (`full`, returned as a file path). For layout; `check` is cheaper for errors.",
     "inputSchema": {
       "properties": {
         "full": {
           "type": "boolean"
         },
         "ref": {
-          "description": "e12, from snapshot.",
           "type": "string"
         },
         "tab": {
@@ -252,7 +216,7 @@
     "name": "viewport"
   },
   {
-    "description": "Run JS in the page; returns the value as JSON. An expression, or a body with `return`; `await` works. For what the other tools don't cover.",
+    "description": "Run JS in the page; returns the value as JSON. An expression, or a body with `return`; `await` works.",
     "inputSchema": {
       "properties": {
         "code": {
@@ -348,7 +312,7 @@
     "name": "mock"
   },
   {
-    "description": "The cheapest way to reproduce a bug or confirm a fix: a Playwright-style async script on a tab, in one call, e.g. `await page.reload(); await page.click('#more'); return await page.locator('#team li').allTextContents();`. Returns what you `return`, console.log lines, dialogs it dismissed and new errors. `goto` to the page already open reloads it past the cache, so changed code runs; leave `goto` out to keep the page as it is (a half-filled form, in-memory state). `page`: goto, reload, url, title, click/fill/type/press/hover/check/selectOption(selector), locator/getByRole/getByText/getByLabel/getByPlaceholder/getByTestId (same actions plus textContent, innerText, inputValue, getAttribute, isVisible, isChecked, count, allTextContents, nth, first, filter, waitFor), evaluate(fn, arg), $eval, $$eval, waitForSelector, waitForTimeout, waitForURL, waitForResponse, setViewportSize (a phone: mobile, touch), setInputFiles(paths), dragTo/dragAndDrop, mouse.move/down/up/click/wheel(x, y), route(glob, r => r.fulfill({ status, json }) or r.abort()), emulateMedia({ colorScheme }), addInitScript(fn) (until the script ends), keyboard.press/type, on('dialog', d => d.accept()) (unhandled: dismissed). Selectors: CSS, text=, :has-text(), xpath=, >>. zynlex.<tool>(args) calls another tool, returning its text.",
+    "description": "The cheapest way to reproduce a bug or confirm a fix: a Playwright script on a tab in one call, e.g. `await page.reload(); await page.click('#more'); return await page.locator('#team li').allTextContents();`. Returns what you `return`, console.log lines, dialogs it dismissed, downloads and new errors. `goto` to the page already open reloads it past the cache, so changed code runs; leave `goto` out to keep the page as it is (a half-filled form, in-memory state). Works as in Playwright, waiting for elements: `page` (goto, evaluate, route, waitForResponse, waitForURL, setViewportSize for a phone, emulateMedia, addInitScript, keyboard, mouse, on('dialog'|'console'|'response')), locators and getBy*, frameLocator, `expect`. No `context`, `browser`, popups or imports. Routes, viewport and init scripts end with the script. zynlex.<tool>(args) calls another tool, returning its text.",
     "inputSchema": {
       "properties": {
         "code": {

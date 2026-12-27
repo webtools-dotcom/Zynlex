@@ -4,6 +4,7 @@ import {
   diffSnapshot,
   type FrameTrees,
   formatSnapshot,
+  markClickable,
   mergeFrames,
   refNamed,
   refNames,
@@ -87,6 +88,18 @@ describe("formatSnapshot", () => {
     expect(formatSnapshot(nodes)).toBe("(nothing actionable on the page)");
     expect(formatSnapshot(nodes, { full: true })).toContain('"Hello"');
   });
+});
+
+it("gives a clickable div a line and a ref", () => {
+  const page: AXNode[] = [
+    { nodeId: "1", role: { value: "RootWebArea" }, childIds: ["2"], backendDOMNodeId: 1 },
+    { nodeId: "2", ignored: true, childIds: ["3"], backendDOMNodeId: 2 },
+    { nodeId: "3", role: { value: "StaticText" }, name: { value: "Blue shirt" } },
+  ];
+  expect(formatSnapshot(markClickable(page, new Map([[2, "Blue shirt"]])))).toBe(
+    'clickable "Blue shirt" [e2]',
+  );
+  expect(markClickable(page, new Map())).toBe(page);
 });
 
 describe("mergeFrames", () => {

@@ -10,6 +10,7 @@ use crate::zynlex_log;
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
+use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2, ICoreWebView2_15};
 
 // ─── Shortcut forwarding (global, not tab-specific) ──────────────────
 
@@ -81,16 +82,27 @@ fn forward_shortcut(app: AppHandle, shortcut: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Called from the native title-changed handler — never exposed as an IPC
-/// command, since it would let any page spoof another tab's title/url/favicon.
-fn update_tab_info(
-    app: AppHandle,
-    tab_id: String,
-    title: String,
-    url: String,
-    favicon: Option<String>,
-) -> Result<(), String> {
-    app.emit(
+/// The tab's title, address and icon, as WebView2 has them now. Called from the
+/// native handlers — never exposed as an IPC command, since it would let any
+/// page spoof another tab's title/url/favicon.
+unsafe fn send_tab_info(app: &AppHandle, tab_id: &str, core: &ICoreWebView2) {
+    use windows_core::Interface;
+    let title = pwstr_to_string(|p| {
+        let _ = core.DocumentTitle(p);
+    });
+    let url = pwstr_to_string(|p| {
+        let _ = core.Source(p);
+    });
+    let favicon = core
+        .cast::<ICoreWebView2_15>()
+        .map(|c| {
+            pwstr_to_string(|p| {
+                let _ = c.FaviconUri(p);
+            })
+        })
+        .ok()
+        .filter(|f| !f.is_empty());
+    let _ = app.emit(
         "browser://tab-info",
         serde_json::json!({
             "tabId": tab_id,
@@ -98,9 +110,7 @@ fn update_tab_info(
             "url": url,
             "favicon": favicon,
         }),
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    );
 }
 
 /// Called from the native HistoryChanged handler — never exposed as an IPC
@@ -132,8 +142,9 @@ pub fn register_webview_native_events(wv: &tauri::Webview, app: &tauri::AppHandl
             };
             use webview2_com::{
                 AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler,
-                DocumentTitleChangedEventHandler, HistoryChangedEventHandler,
-                NavigationCompletedEventHandler, StatusBarTextChangedEventHandler,
+                DocumentTitleChangedEventHandler, FaviconChangedEventHandler,
+                HistoryChangedEventHandler, NavigationCompletedEventHandler,
+                SourceChangedEventHandler, StatusBarTextChangedEventHandler,
             };
             use windows_core::Interface;
 
@@ -145,20 +156,52 @@ pub fn register_webview_native_events(wv: &tauri::Webview, app: &tauri::AppHandl
                 }
             };
 
+            // A single-page app changes the address without a navigation (pushState,
+            // a #fragment), which on_navigation never sees: the address bar, history
+            // and an agent's waitForURL kept the old route. New documents are left to
+            // on_navigation, which reports them sooner.
+            let app_src = app.clone();
+            let tab_id_src = tab_id.clone();
+            let core_src = core.clone();
+            let source_handler =
+                SourceChangedEventHandler::create(Box::new(move |_webview, args| {
+                    let mut new_document = windows_core::BOOL(1);
+                    if let Some(args) = args {
+                        let _ = args.IsNewDocument(&mut new_document);
+                    }
+                    if !new_document.as_bool() {
+                        let url = pwstr_to_string(|p| {
+                            let _ = core_src.Source(p);
+                        });
+                        let _ = app_src.emit(
+                            "browser://url-changed",
+                            serde_json::json!({ "tabId": tab_id_src, "url": url }),
+                        );
+                    }
+                    Ok(())
+                }));
+            let mut source_token: i64 = 0;
+            let _ = core.add_SourceChanged(&source_handler, &mut source_token);
+
+            if let Ok(core15) = core.cast::<ICoreWebView2_15>() {
+                let app_icon = app.clone();
+                let tab_id_icon = tab_id.clone();
+                let core_icon = core.clone();
+                let icon_handler =
+                    FaviconChangedEventHandler::create(Box::new(move |_webview, _args| {
+                        send_tab_info(&app_icon, &tab_id_icon, &core_icon);
+                        Ok(())
+                    }));
+                let mut icon_token: i64 = 0;
+                let _ = core15.add_FaviconChanged(&icon_handler, &mut icon_token);
+            }
+
             let app_title = app.clone();
             let tab_id_title = tab_id.clone();
             let core_title = core.clone();
             let title_handler =
                 DocumentTitleChangedEventHandler::create(Box::new(move |_webview, _args| {
-                    let title = pwstr_to_string(|p| {
-                        let _ = core_title.DocumentTitle(p);
-                    });
-                    let url = pwstr_to_string(|p| {
-                        let _ = core_title.Source(p);
-                    });
-
-                    let _ =
-                        update_tab_info(app_title.clone(), tab_id_title.clone(), title, url, None);
+                    send_tab_info(&app_title, &tab_id_title, &core_title);
                     Ok(())
                 }));
             let mut title_token: i64 = 0;
@@ -173,13 +216,7 @@ pub fn register_webview_native_events(wv: &tauri::Webview, app: &tauri::AppHandl
             let core_nav = core.clone();
             let nav_handler =
                 NavigationCompletedEventHandler::create(Box::new(move |_webview, _args| {
-                    let title = pwstr_to_string(|p| {
-                        let _ = core_nav.DocumentTitle(p);
-                    });
-                    let url = pwstr_to_string(|p| {
-                        let _ = core_nav.Source(p);
-                    });
-                    let _ = update_tab_info(app_nav.clone(), tab_id_nav.clone(), title, url, None);
+                    send_tab_info(&app_nav, &tab_id_nav, &core_nav);
                     Ok(())
                 }));
             let mut nav_token: i64 = 0;

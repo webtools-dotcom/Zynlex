@@ -41,6 +41,7 @@ import {
   type FrameTrees,
   formatSnapshot,
   isIframe,
+  markClickable,
   mergeFrames,
   refNamed,
   refNames,
@@ -404,7 +405,7 @@ const noise = new Map<string, { dom: boolean; load: boolean; urls: Set<string> }
 const requestKey = (r: string) => r.replace(/^[A-Z]+ /, "").split(/[?#]/)[0];
 
 /** Whether a "METHOD url" goes to another site than a page on the web. A local app's requests all count as its own. */
-export function isThirdParty(request: string, pageUrl: string): boolean {
+function isThirdParty(request: string, pageUrl: string): boolean {
   if (isLoopbackUrl(pageUrl)) return false;
   // ponytail: the last two labels, so everything under co.uk is one site (it waits longer, never less).
   const site = (u: string) => new URL(u).hostname.split(".").slice(-2).join(".");
@@ -549,6 +550,63 @@ interface FrameTree {
   childFrames?: FrameTree[];
 }
 
+/**
+ * In-page JS: elements that show a hand cursor but are no control and hold
+ * none, outermost first: a card or row with a click handler. ponytail: the
+ * cursor is the only sign a page gives; a handler without one stays text.
+ */
+const CLICKABLE = `(() => {
+  const control = "a[href],button,input,select,textarea,label,summary,[contenteditable],[role=button],[role=link],[role=tab],[role=option],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role^=menuitem],[role=treeitem]";
+  const hand = (e) => !!e && getComputedStyle(e).cursor === "pointer";
+  const out = [];
+  for (const e of document.querySelectorAll("body :is(div,span,li,td,tr,p,img,article,section,figure,i,h1,h2,h3,h4)")) {
+    if (out.length >= 40) break;
+    if (!hand(e) || hand(e.parentElement) || !e.getClientRects().length) continue;
+    if (e.closest(control) || e.querySelector(control)) continue;
+    if (e.innerText?.trim() || e.title || e.alt || e.ariaLabel) out.push(e);
+  }
+  return out;
+})()`;
+
+/** Each such element's ref with its text. Costs one call on a page that has none. */
+async function clickableRefs(tabId: string): Promise<Map<number, string>> {
+  const refs = new Map<number, string>();
+  const objectGroup = "zynlex-clickable";
+  try {
+    const { result } = await host.cdp<{ result: { objectId?: string; description?: string } }>(
+      tabId,
+      "Runtime.evaluate",
+      { expression: CLICKABLE, objectGroup },
+    );
+    if (!result.objectId || result.description === "Array(0)") return refs;
+    const names = await host.cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
+      objectId: result.objectId,
+      functionDeclaration:
+        "function () { return this.map((e) => (e.innerText?.trim() || e.ariaLabel || e.title || e.alt).slice(0, 200)); }",
+      returnByValue: true,
+    });
+    const { result: props } = await host.cdp<{
+      result: { name: string; value?: { objectId?: string } }[];
+    }>(tabId, "Runtime.getProperties", { objectId: result.objectId, ownProperties: true });
+    await Promise.all(
+      props.map(async (p) => {
+        const text = (names.result.value as string[])[Number(p.name)];
+        if (!text || !p.value?.objectId) return;
+        const { node } = await host.cdp<{ node: { backendNodeId: number } }>(
+          tabId,
+          "DOM.describeNode",
+          { objectId: p.value.objectId },
+        );
+        refs.set(node.backendNodeId, text);
+      }),
+    );
+    host.cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+  } catch {
+    // The page went away meanwhile, or answers nothing: the tree alone will do.
+  }
+  return refs;
+}
+
 /** Most iframes walked per snapshot; ad-heavy pages can have dozens. */
 const MAX_FRAMES = 20;
 
@@ -559,7 +617,8 @@ const MAX_FRAMES = 20;
  * isn't this target's), are marked rather than walked.
  */
 async function axTree(tabId: string): Promise<AXNode[]> {
-  const main = await frameAX(tabId);
+  const [tree, clickable] = await Promise.all([frameAX(tabId), clickableRefs(tabId)]);
+  const main = markClickable(tree, clickable);
   if (!main.some(isIframe)) return main;
   const { frameTree } = await host.cdp<{ frameTree: FrameTree }>(tabId, "Page.getFrameTree");
   const origins = new Map<string, string>();
@@ -621,6 +680,7 @@ function parseRef(ref: unknown): number {
 function popupLines(tab: Tab, mark: number | undefined): string[] {
   if (mark == null) return [];
   return takePopups(tab.id, mark).map((p) => {
+    if (!p.tabId) return `Opened a popup window you can't use from here: ${p.url}`;
     const t = host.tab(p.tabId);
     if (!t) return `Opened a new tab, already closed: ${p.url}`;
     const id = shortId(t);
@@ -907,7 +967,7 @@ const PUNCTUATION: Record<string, [number, string]> = {
 const SHIFTED = "~`!1@2#3$4%5^6&7*8(9)0_-+={[}]|\\:;\"'<,>.?/";
 
 /** The physical key that types `ch`, and whether Shift is held for it; null for one a US keyboard hasn't. */
-export function keyFor(ch: string): { code: number; name: string; shift: boolean } | null {
+function keyFor(ch: string): { code: number; name: string; shift: boolean } | null {
   const at = SHIFTED.indexOf(ch);
   const shift = /[A-Z]/.test(ch) || (at >= 0 && at % 2 === 0);
   const base = shift && at >= 0 ? SHIFTED[at + 1] : ch.toUpperCase();
@@ -1817,10 +1877,11 @@ const serverHint = (url: string) => (isLoopbackUrl(url) ? " Is the dev server ru
  * response at all, as Playwright's goto does: a dead server is not a page.
  */
 async function documentStatus(tabId: string, asked: string): Promise<number | null> {
-  const at = requestKey(host.tab(tabId)?.url || asked);
+  // Where a redirect ended, or (on an error page) what was asked for.
+  const at = [host.tab(tabId)?.url ?? "", asked].map(requestKey);
   const row = host
     .networkRows(tabId)
-    .filter((n) => n.resourceType === "document" && requestKey(n.url) === at)
+    .filter((n) => n.resourceType === "document" && at.includes(requestKey(n.url)))
     .pop();
   if (row) return row.statusCode;
   const failed = await loadFailure(tabId);
@@ -1921,11 +1982,15 @@ async function requestDetail(tab: Tab, entry: NetworkLogEntry): Promise<string> 
   return [
     `${n.method} ${n.statusCode} ${n.reasonPhrase} ${n.url}`.trim(),
     `${n.resourceType}, ${n.durationMs}ms${n.mocked ? ", served by a ZYNLEX mock" : ""}${n.bodyTruncated ? ", body capped at 64 KB" : ""}`,
+    // What the app sent: half of every "the API says 400" question.
+    n.requestBody ? `Sent: ${cut(n.requestBody, 1000)}` : "",
     "Response headers:",
     ...n.headers.map(([k, v]) => `  ${k}: ${v}`),
     "Body:",
     body,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Whitespace collapsed, cut at `max` with the full length noted. */
@@ -2496,7 +2561,7 @@ async function findRef(
       continue;
     }
     if (r.exceptionDetails) {
-      throw new Error(`Bad selector ${JSON.stringify(sel)}: ${threw(r.exceptionDetails)}`);
+      throw new Error(`Bad selector ${JSON.stringify(sel)}: ${threw(r.exceptionDetails).split("\n")[0]}`);
     }
     if (r.result.subtype === "node" && r.result.objectId) {
       const { node } = await host.cdp<{ node: { backendNodeId: number } }>(

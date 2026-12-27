@@ -35,6 +35,47 @@ fn truncate(s: &str) -> String {
     }
 }
 
+/// `{id: 1, name: "Ann"}` or `["a", "b"]` for a logged object: its description
+/// is only "Object" or "Array(2)". None for anything else (an Error's
+/// description is its stack). Keep in step with headless/src/events.ts.
+fn preview_text(a: &Value) -> Option<String> {
+    let p = &a["preview"];
+    let array = a["subtype"].as_str() == Some("array");
+    if p["type"].as_str() != Some("object") || (!a["subtype"].is_null() && !array) {
+        return None;
+    }
+    let mut parts: Vec<String> = p["properties"]
+        .as_array()?
+        .iter()
+        .map(|x| {
+            let v = x["value"].as_str().unwrap_or_default();
+            let v = match x["type"].as_str() {
+                Some("string") => format!("\"{v}\""),
+                Some("function") => "function".to_string(),
+                _ => v.to_string(),
+            };
+            if array {
+                v
+            } else {
+                format!("{}: {v}", x["name"].as_str().unwrap_or_default())
+            }
+        })
+        .collect();
+    if p["overflow"].as_bool() == Some(true) {
+        parts.push("…".to_string());
+    }
+    let body = parts.join(", ");
+    if array {
+        return Some(format!("[{body}]"));
+    }
+    let class = a["description"]
+        .as_str()
+        .filter(|d| *d != "Object")
+        .map(|d| format!("{d} "))
+        .unwrap_or_default();
+    Some(format!("{class}{{{body}}}"))
+}
+
 /// Turns one CDP event into a console entry, or None for what the badge and
 /// panel don't show (verbose violations; log/info/debug unless `verbose`).
 ///
@@ -75,6 +116,7 @@ fn console_entry(event: &str, p: &Value, verbose: bool) -> Option<Value> {
                             a["value"]
                                 .as_str()
                                 .map(str::to_string)
+                                .or_else(|| preview_text(a))
                                 .or_else(|| a["description"].as_str().map(str::to_string))
                                 .unwrap_or_else(|| a["value"].to_string())
                         })
@@ -240,6 +282,40 @@ mod tests {
         assert_eq!(call("warning").unwrap()["level"], "warning");
         assert!(call("log").is_none());
         assert!(call("info").is_none());
+    }
+
+    #[test]
+    fn a_logged_object_shows_whats_in_it() {
+        let text = |arg: serde_json::Value| {
+            console_entry(
+                "Runtime.consoleAPICalled",
+                &json!({"type": "error", "args": [arg]}),
+                false,
+            )
+            .unwrap()["text"]
+                .clone()
+        };
+        let props = json!([{"name": "id", "type": "number", "value": "1"},
+            {"name": "name", "type": "string", "value": "Ann"}]);
+        assert_eq!(
+            text(json!({"type": "object", "description": "Object",
+                "preview": {"type": "object", "overflow": true, "properties": props}})),
+            "{id: 1, name: \"Ann\", …}"
+        );
+        assert_eq!(
+            text(
+                json!({"type": "object", "subtype": "array", "description": "Array(2)",
+                "preview": {"type": "object", "subtype": "array", "overflow": false, "properties": props}})
+            ),
+            "[1, \"Ann\"]"
+        );
+        assert_eq!(
+            text(
+                json!({"type": "object", "subtype": "error", "description": "Error: x\n at a",
+                "preview": {"type": "object", "subtype": "error", "properties": props}})
+            ),
+            "Error: x\n at a"
+        );
     }
 
     #[test]

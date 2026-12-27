@@ -55,6 +55,8 @@ interface Pending {
   status?: number;
   reason?: string;
   headers?: [string, string][];
+  requestHeaders: [string, string][];
+  requestBody: string;
   length?: number;
   mocked?: boolean;
   frameId?: string;
@@ -554,6 +556,8 @@ export class CdpHost implements Host {
         contentLength: r.length ?? 0,
         referrer: r.referrer,
         headers: r.headers ?? [],
+        requestHeaders: r.requestHeaders,
+        requestBody: r.requestBody,
         body: "",
         bodyTruncated: false,
         bodyEvicted: false,
@@ -659,6 +663,8 @@ export class CdpHost implements Host {
           url: String(req.url),
           type,
           referrer: String((req.headers as Json)?.Referer ?? ""),
+          requestHeaders: Object.entries((req.headers as Record<string, string>) ?? {}),
+          requestBody: String(req.postData ?? "").slice(0, 16384),
           start: Date.now(),
           frameId: String(p.frameId ?? ""),
           mocked: s.mockedEarly.delete(String(p.requestId)),

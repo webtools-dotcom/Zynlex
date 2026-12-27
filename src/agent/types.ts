@@ -30,6 +30,10 @@ export interface NetworkLogEntry {
   referrer: string;
   /** A list, not a map — repeated headers (notably `Set-Cookie`) are the point. */
   headers: [string, string][];
+  /** What the page sent, cookies included. Absent for a mocked request. */
+  requestHeaders?: [string, string][];
+  /** The start of a text body (REQUEST_BODY_MAX in net.rs); "" = none. */
+  requestBody?: string;
   /** Empty in the store: the text stays in Rust until `withBody` fetches it. */
   body: string;
   /** What `withBody` fetches by. Absent or 0 = the response had no body. */

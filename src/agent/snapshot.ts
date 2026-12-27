@@ -38,6 +38,7 @@ export const INTERACTIVE = new Set([
   "menuitemcheckbox",
   "menuitemradio",
   "treeitem",
+  "clickable",
 ]);
 /**
  * Native inputs CDP gives their own roles, as an agent names them. Shown as one
@@ -123,6 +124,20 @@ export function mergeFrames(main: AXNode[], frames: FrameTrees): AXNode[] {
   return out;
 }
 
+/**
+ * Gives the elements in `clickable` (ref → text) a line and a ref of their own.
+ * A `<div onclick>` has no role, so the tree shows it as plain text, if at all.
+ */
+export function markClickable(nodes: AXNode[], clickable: Map<number, string>): AXNode[] {
+  if (!clickable.size) return nodes;
+  return nodes.map((n) => {
+    const text = n.backendDOMNodeId == null ? undefined : clickable.get(n.backendDOMNodeId);
+    // The text itself is a node with the same words; only the element is marked.
+    if (text == null || INTERACTIVE.has(str(n.role?.value))) return n;
+    return { ...n, ignored: false, role: { value: "clickable" }, name: { value: text } };
+  });
+}
+
 function describe(n: AXNode, role: string, text: string): string {
   const parts = [role];
   if (text) parts.push(`"${clip(text)}"`);
@@ -183,7 +198,7 @@ export function formatSnapshot(
     if (NATIVE[role]) return [pad + describe(n, NATIVE[role], name)];
     if (INTERACTIVE.has(role)) {
       // A button's or link's text is its name; walking in would repeat it.
-      const inner = role === "button" || role === "link" ? [] : kids(depth + 1);
+      const inner = role === "button" || role === "link" || role === "clickable" ? [] : kids(depth + 1);
       return [pad + describe(n, role, name), ...inner];
     }
     if (LIVE.has(role)) {

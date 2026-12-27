@@ -956,6 +956,98 @@ globalThis.setTimeout = (fn, ms) => {
 };
 globalThis.clearTimeout = () => {};
 
+/**
+ * The everyday `expect` of Playwright and Jest, which agents write out of habit.
+ * A locator's or the page's checks wait up to 5 s; a plain value's don't.
+ */
+globalThis.expect = (target) => {
+  const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+  const fits = (got, want, part) =>
+    want instanceof RegExp ? want.test(got) : part ? flat(got).includes(flat(want)) : flat(got) === flat(want);
+  const texts = async (want, part) => {
+    if (!Array.isArray(want)) return [fits(await target.textContent(), want, part), flat(await target.textContent())];
+    const got = (await target.allTextContents()).map(flat);
+    return [got.length === want.length && want.every((w, i) => fits(got[i], w, part)), got];
+  };
+  const attr = async (name, want) => {
+    const got = await target.getAttribute(name);
+    return [want === undefined ? got != null : got != null && fits(got, want), got];
+  };
+  const is = async (read) => [await target[read](), ""];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const waits = target instanceof Locator || target === page;
+  const checks = target === page
+    ? {
+        toHaveURL: async (want) => [__urlMatch(want instanceof RegExp || /^[a-z]+:|\*/i.test(want) ? want : `**${want}`)(page.url()), page.url()],
+        toHaveTitle: async (want) => [fits(await page.title(), want), await page.title()],
+      }
+    : target instanceof Locator
+      ? {
+          toBeVisible: () => is("isVisible"),
+          toBeHidden: () => is("isHidden"),
+          toBeEnabled: () => is("isEnabled"),
+          toBeDisabled: () => is("isDisabled"),
+          toBeChecked: () => is("isChecked"),
+          toBeAttached: async () => [target._count() > 0, ""],
+          toBeFocused: async () => [await target.evaluate((el) => el.ownerDocument.activeElement === el), ""],
+          toHaveCount: async (n) => [target._count() === n, target._count()],
+          toHaveText: (want) => texts(want, false),
+          toContainText: (want) => texts(want, true),
+          toHaveValue: async (want) => [fits(await target.inputValue(), want), await target.inputValue()],
+          toHaveAttribute: attr,
+          toHaveClass: (want) => attr("class", want),
+          toContainClass: async (want) => [` ${flat(await target.getAttribute("class"))} `.includes(` ${want} `), await target.getAttribute("class")],
+        }
+      : {
+          toBe: (v) => Object.is(target, v),
+          toEqual: (v) => same(target, v),
+          toStrictEqual: (v) => same(target, v),
+          toContain: (v) => target.includes(v),
+          toMatch: (v) => (v instanceof RegExp ? v.test(target) : target.includes(v)),
+          toHaveLength: (n) => target.length === n,
+          toBeTruthy: () => !!target,
+          toBeFalsy: () => !target,
+          toBeNull: () => target === null,
+          toBeUndefined: () => target === undefined,
+          toBeDefined: () => target !== undefined,
+          toBeGreaterThan: (n) => target > n,
+          toBeGreaterThanOrEqual: (n) => target >= n,
+          toBeLessThan: (n) => target < n,
+          toBeLessThanOrEqual: (n) => target <= n,
+          toBeOK: () => target.ok(),
+        };
+  // These hold, or don't, for an element that isn't there; every other check needs one.
+  const absentOk = ["toBeVisible", "toBeHidden", "toBeAttached", "toHaveCount"];
+  const what = waits ? (target === page ? "the page" : __target(target)) : __short(target);
+  const matchers = (not) =>
+    Object.fromEntries(
+      Object.entries(checks).map(([name, check]) => {
+        const fail = (args, got) =>
+          new Error(`expect(${what})${not ? ".not" : ""}.${name}(${args.map(__short).join(", ")}) failed${got === "" ? "" : `; got ${__short(got)}`}.`);
+        if (!waits) {
+          return [name, (...args) => {
+            if (check(...args) === not) throw fail(args, "");
+          }];
+        }
+        return [name, async (...args) => {
+          const until = Date.now() + ((args.length && args[args.length - 1]?.timeout) || 5000);
+          for (;;) {
+            const there = target === page || absentOk.includes(name) || target._count() > 0;
+            const [ok, got] = there ? await check(...args) : [not, "no such element"];
+            if (ok !== not) return;
+            if (Date.now() > until) throw fail(args, got);
+            __sleep(100);
+          }
+        }];
+      }),
+    );
+  return Object.assign(matchers(false), { not: matchers(true) });
+};
+const __short = (v) => {
+  const s = v instanceof RegExp ? String(v) : (JSON.stringify(v) ?? String(v));
+  return s.length > 200 ? `${s.slice(0, 200)}…` : s;
+};
+
 /** QuickJS has no URL. Enough of it to read a page's or a response's address. */
 globalThis.URL ??= class URL {
   constructor(url, base) {

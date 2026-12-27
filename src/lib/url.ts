@@ -81,8 +81,13 @@ export function searchUrl(query: string, engine: string): string {
 export function resolveInput(raw: string, searchEngine: string): string {
   const s = raw.trim();
   if (!s) return "";
-  if (/^https?:\/\//i.test(s)) return s;
-  if (/^localhost(:\d+)?([/?#].*)?$/i.test(s)) return `http://${s}`;
+  if (/^(https?|file):\/\//i.test(s)) return s;
+  // A Windows path to a page on disk, as copied from Explorer (which adds quotes).
+  const path = /^"?([a-z]:[\\/].+?)"?$/i.exec(s)?.[1];
+  if (path) return new URL(`file:///${path.replace(/%/g, "%25").replace(/#/g, "%23")}`).href;
+  if (/^(([\w-]+\.)*localhost|\[::1\])(:\d+)?([/?#].*)?$/i.test(s)) return `http://${s}`;
+  // A machine on the network, or a hosts-file name: "nas:8080", "api:3000/users".
+  if (/^[a-z][\w-]*:\d{2,5}([/?#].*)?$/i.test(s)) return `http://${s}`;
   // Bare IPv4, with optional port and path. This used to be a `127.0.0.1` prefix
   // test; it has to be a branch of its own now, because the hostname rule below
   // requires a letters-only TLD and would otherwise send `192.168.1.50:3000` to

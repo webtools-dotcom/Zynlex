@@ -116,7 +116,7 @@ call to find out.
 | `snapshot` | Interactive elements with refs; `full` adds text; `within` roots at one ref; `unchanged` when nothing changed | Built |
 | `act` | `click` / `hover` / `drag` (`ref` onto `to`) / `type` / `select` / `press` / `upload` on a ref with real input, `back` / `forward` in history (localhost entries only), or `steps`: up to 10 of them in one call, settling between steps and stopping at the first that fails (each step's refs are checked just before it, so a step can use an element an earlier one revealed, such as a button on a tab it opened); then the consequences (including any tab it opened) | Built (hover, drag, back/forward, upload untested on Windows) |
 | `network` | Requests (assets hidden unless `all`) and WebSockets; `failed`, `match`; `id` for headers + body, or a socket's frames | Built |
-| `screenshot` | Visible area, one element (`ref`) or the whole page (`full`) to `%TEMP%\zynlex-agent`, returns the path. A page that scrolls inside its own container (Streamlit, dashboards) has that container grown for a `full` shot, then put back | Built (`ref`, `full` untested on Windows) |
+| `screenshot` | Visible area, one element (`ref`) or the whole page (`full`) to `%TEMP%\zynlex-agent`; returns the picture itself with its path (only the path for `full`, or over 1 MB). A page that scrolls inside its own container (Streamlit, dashboards) has that container grown for a `full` shot, then put back | Built (`ref`, `full` untested on Windows) |
 | `viewport` | Device presets or width×height, touch, mobile UA; `reset` | Built |
 | `eval` | `Runtime.evaluate` (`awaitPromise`, `returnByValue`, `replMode`): an expression, or a function body when the code has `return`; value as compact JSON cut at 4 KB, exceptions as `Threw: …`, gives up after 10 s | Built, untested on Windows |
 | `wait_for` | Polls every 250 ms until all given conditions hold: `text` appears, `gone` disappears (full snapshot + `body.innerText`), `url` contains; `timeout` s (default 10, max 30); says what matched or what's pending, then the consequences | Built, untested on Windows |
@@ -584,7 +584,7 @@ shared: an emulated viewport, an open dialog, the developer's flags (each
 flag is delivered once, to whichever agent calls first).
 
 Ceilings: canvas UIs expose nothing to the AX tree (use `screenshot`);
-cross-origin iframes aren't walked; a snapshot over 300 lines spills to a
+cross-origin iframes aren't walked (a `script` that reaches for one is told so); a snapshot over 300 lines spills to a
 file (see Large output).
 
 `screenshot ref=e12` scrolls the element into view, takes the box around its

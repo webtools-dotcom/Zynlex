@@ -35,7 +35,7 @@ const MAX_INLINE_SHOT = 1_000_000;
  * turn reading the file, and one that can't read files never sees it. Not for
  * whole pages: they're shrunk until nothing is legible, at full price.
  */
-export function picture(tool: string, ok: boolean, text: string): object[] {
+function picture(tool: string, ok: boolean, text: string): object[] {
   const path =
     ok && tool === "screenshot" ? /^Saved (.+?\.png)(?! \(whole page)/m.exec(text)?.[1] : null;
   if (!path) return [];

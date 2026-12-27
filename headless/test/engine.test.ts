@@ -245,6 +245,11 @@ describe("headless engine", () => {
        await page.evaluate(() => console.log('hello'));
        r.logs = logs;
        r.hidden = await page.click('#hid', { timeout: 300 }).catch((e) => e.message);
+       await expect(page).toHaveURL('/hard');
+       await expect(page.locator('h3')).toHaveText('Same');
+       await expect(page.locator('#hid')).not.toBeVisible();
+       expect(r.counts).toEqual([1, 1, 1, 1]);
+       r.expect = await expect(page.locator('h3')).toHaveText('Other', { timeout: 200 }).catch((e) => e.message);
        const [d] = await Promise.all([page.waitForEvent('download'), page.click('#dl')]);
        r.download = d.suggestedFilename();
        return r;`,
@@ -268,6 +273,10 @@ describe("headless engine", () => {
       download: "file.csv",
     });
     expect(r.hidden).toMatch(/is hidden/);
+    const cards = await call("snapshot", {});
+    const card = /clickable "Red shirt" \[(e\d+)\]/.exec(cards)?.[1];
+    expect(await call("act", { action: "click", ref: card })).toContain('clickable "In cart"');
+    expect(r.expect).toContain('toHaveText("Other"');
     expect(text).toMatch(/Downloaded file\.csv to/);
   });
 
@@ -289,6 +298,7 @@ describe("headless engine", () => {
   it("fails the call and drops the tab when the page crashes, and can go on", async () => {
     await call("open", { url: `${app.url}hard` });
     const crash = call("eval", { code: "new Promise(() => {})" }).catch((e) => String(e));
+    await new Promise((r) => setTimeout(r, 500));
     const { targetInfos } = await conn.send<{ targetInfos: { targetId: string; url: string }[] }>(
       "Target.getTargets",
     );

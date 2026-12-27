@@ -20,6 +20,12 @@ describe("resolveInput", () => {
   it("adds http:// to localhost and loopback addresses", () => {
     expect(resolveInput("localhost:3000", "google")).toBe("http://localhost:3000");
     expect(resolveInput("localhost", "google")).toBe("http://localhost");
+    expect(resolveInput("app.localhost:3000/x", "google")).toBe("http://app.localhost:3000/x");
+    expect(resolveInput("[::1]:3000", "google")).toBe("http://[::1]:3000");
+    expect(resolveInput("nas:8080", "google")).toBe("http://nas:8080");
+    expect(resolveInput("file:///C:/a.html", "google")).toBe("file:///C:/a.html");
+    expect(resolveInput('"C:\\my site\\a#1.html"', "google")).toBe("file:///C:/my%20site/a%231.html");
+    expect(resolveInput("note: call", "google")).toContain("google.com/search");
     expect(resolveInput("127.0.0.1:8080", "google")).toBe("http://127.0.0.1:8080");
   });
 

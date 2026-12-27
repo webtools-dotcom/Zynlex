@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useCopy } from "@/hooks/useCopy";
+import { openTab } from "@/lib/tabActions";
 import {
   Globe,
   RotateCw,
@@ -191,12 +192,14 @@ function MetaSubTab() {
       {meta.canonical && (
         <div className="mb-2 text-sm">
           <span className="text-[var(--color-text-muted)]">Canonical: </span>
-          <a
-            href={meta.canonical}
-            className="text-[var(--color-accent)] hover:underline font-mono text-xs break-all"
+          {/* Not an <a>: that would load the page over ZYNLEX's own window. */}
+          <button
+            type="button"
+            onClick={() => openTab({ url: meta.canonical ?? "" })}
+            className="text-[var(--color-accent)] hover:underline font-mono text-xs break-all text-left"
           >
             {meta.canonical}
-          </a>
+          </button>
         </div>
       )}
 
@@ -330,9 +333,12 @@ function MetaSubTab() {
 
 // ─── COOKIES Sub-tab ──────────────────────────────────────────────
 
+const cookieId = (c: CookieEntry) => `${c.name} ${c.domain} ${c.path}`;
+
 function CookiesSubTab({ tabId }: { tabId: string }) {
   const cookies = useInspectorStore((s) => s.cookies);
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  // By name, not row number: the list refreshes under an open editor.
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [addName, setAddName] = useState("");
@@ -369,7 +375,7 @@ function CookiesSubTab({ tabId }: { tabId: string }) {
       })
         .then(() => {
           setTimeout(doRefresh, 300);
-          setExpandedIdx(null);
+          setExpanded(null);
         })
         .catch(() => {});
     },
@@ -420,18 +426,18 @@ function CookiesSubTab({ tabId }: { tabId: string }) {
           No cookies on this page.
         </p>
       ) : (
-        cookies.map((cookie, idx) => (
+        cookies.map((cookie) => (
           <div
-            key={`${cookie.name}-${idx}`}
+            key={cookieId(cookie)}
             className="mb-1.5 border border-[var(--color-border-subtle)] rounded group"
           >
             <div
               className="flex items-center gap-2 px-2 py-1 cursor-pointer hover:bg-[var(--color-hover)]"
               onClick={() => {
-                if (expandedIdx === idx) {
-                  setExpandedIdx(null);
+                if (expanded === cookieId(cookie)) {
+                  setExpanded(null);
                 } else {
-                  setExpandedIdx(idx);
+                  setExpanded(cookieId(cookie));
                   setEditValue(cookie.value);
                 }
               }}
@@ -467,7 +473,7 @@ function CookiesSubTab({ tabId }: { tabId: string }) {
                 del
               </ConfirmButton>
             </div>
-            {expandedIdx === idx && (
+            {expanded === cookieId(cookie) && (
               <div className="px-2 pb-2 border-t border-[var(--color-border-subtle)]">
                 <div className="mt-1 text-micro font-mono text-[var(--color-text-muted)] space-y-0.5">
                   <div>domain: {cookie.domain || "—"}</div>
@@ -494,7 +500,7 @@ function CookiesSubTab({ tabId }: { tabId: string }) {
                     Save
                   </button>
                   <button
-                    onClick={() => setExpandedIdx(null)}
+                    onClick={() => setExpanded(null)}
                     className="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
                   >
                     Cancel
@@ -568,7 +574,8 @@ function StorageSubTab({
 }) {
   const localStorageItems = useInspectorStore((s) => s.localStorageItems);
   const sessionStorageItems = useInspectorStore((s) => s.sessionStorageItems);
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  // By name, not row number: the list refreshes under an open editor.
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [addKey, setAddKey] = useState("");
@@ -605,7 +612,7 @@ function StorageSubTab({
       })
         .then(() => {
           setTimeout(doRefresh, 300);
-          setExpandedIdx(null);
+          setExpanded(null);
         })
         .catch(() => {});
     },
@@ -684,18 +691,18 @@ function StorageSubTab({
           No items in {storageSubTab === "localStorage" ? "localStorage" : "sessionStorage"}.
         </p>
       ) : (
-        items.map((item, idx) => (
+        items.map((item) => (
           <div
-            key={`${item.key}-${idx}`}
+            key={item.key}
             className="mb-1.5 border border-[var(--color-border-subtle)] rounded group"
           >
             <div
               className="flex items-center gap-2 px-2 py-1 cursor-pointer hover:bg-[var(--color-hover)]"
               onClick={() => {
-                if (expandedIdx === idx) {
-                  setExpandedIdx(null);
+                if (expanded === item.key) {
+                  setExpanded(null);
                 } else {
-                  setExpandedIdx(idx);
+                  setExpanded(item.key);
                   setEditValue(item.value);
                 }
               }}
@@ -717,7 +724,7 @@ function StorageSubTab({
                 del
               </button>
             </div>
-            {expandedIdx === idx && (
+            {expanded === item.key && (
               <div className="px-2 pb-2 border-t border-[var(--color-border-subtle)]">
                 <textarea
                   rows={4}
@@ -733,7 +740,7 @@ function StorageSubTab({
                     Save
                   </button>
                   <button
-                    onClick={() => setExpandedIdx(null)}
+                    onClick={() => setExpanded(null)}
                     className="text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer"
                   >
                     Cancel
@@ -852,7 +859,7 @@ export function InspectorPanel() {
       store.setLastTabId(activeTabId);
     }
     refresh(activeSubTab);
-  }, [activeTabId, activeSubTab, storageSubTab]);
+  }, [activeTabId, activeTab?.url, activeSubTab, storageSubTab]);
 
   // Auto-refresh. Every tick is an ExecuteScript round trip into the page — for
   // storage that is the whole store serialised to JSON, which eval_json already

@@ -42,7 +42,7 @@ const HARD = `<!doctype html><title>Hard</title>
 <label><input id="cb" type="checkbox" style="position:absolute;opacity:0"><span>Fancy box</span></label>
 <select id="multi" multiple><option>a<option>b<option>c</select>
 <button id="dbl">Dbl</button><button id="ctx">Ctx</button>
-<my-card></my-card><button id="late" disabled>Late</button><button id="hid" style="display:none">Hid</button>
+<div style="cursor:pointer" onclick="this.textContent='In cart'">Red shirt</div><my-card></my-card><button id="late" disabled>Late</button><button id="hid" style="display:none">Hid</button>
 <div class="row"><b>Apple</b> <button>Buy</button></div><div class="row"><b>Pear</b> <button>Buy</button></div>
 <h2>Same</h2><h3>Same</h3><p>3 items</p><p>no items</p>
 <a id="dl" href="/file.csv" download>CSV</a><p id="out"></p>

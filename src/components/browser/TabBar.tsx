@@ -236,6 +236,7 @@ export function TabBar({ bridge = null, vertical = false }: TabBarProps = {}) {
         data-tab-bar="true"
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         style={{
           width: VERTICAL_TAB_BAR_WIDTH,
           borderColor: "var(--color-border-subtle)",
@@ -280,6 +281,7 @@ export function TabBar({ bridge = null, vertical = false }: TabBarProps = {}) {
       data-tauri-drag-region="deep"
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
     >
       <div
         className="flex items-center gap-1 flex-shrink overflow-x-auto min-w-0"

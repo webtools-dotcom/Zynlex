@@ -143,6 +143,30 @@ async function mockEntry(entry: NetworkLogEntry) {
   useUIStore.getState().setActivePanel("mocks");
 }
 
+function HeaderList({ title, headers }: { title: string; headers: [string, string][] }) {
+  return (
+    <div className="pt-2 border-t border-[var(--color-border)]">
+      <div className="text-[var(--color-text-muted)] mb-1">{title}:</div>
+      {headers.length === 0 ? (
+        <div className="text-[var(--color-text-muted)]">(none)</div>
+      ) : (
+        <div className="space-y-0.5">
+          {/* Index in the key: repeated headers are exactly what this list
+              exists to show, so names are not unique. */}
+          {headers.map(([k, v], i) => (
+            <div key={`${k}-${i}`} className="flex gap-2 text-micro">
+              <span className="text-[var(--color-text-muted)] shrink-0">{k}:</span>
+              <span className="truncate" title={v}>
+                {v}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DetailTabs({ entry, onClose }: { entry: NetworkLogEntry; onClose: () => void }) {
   const [tab, setTab] = useState<"headers" | "body" | "copy">("headers");
   const { copiedLabel: copied, copy: handleCopy } = useCopy();
@@ -214,27 +238,23 @@ function DetailTabs({ entry, onClose }: { entry: NetworkLogEntry; onClose: () =>
                 <span className="break-all">{entry.referrer}</span>
               </div>
             )}
-            <div className="pt-2 border-t border-[var(--color-border)]">
-              <div className="text-[var(--color-text-muted)] mb-1">Response Headers:</div>
-              {entry.headers.length === 0 ? (
-                <div className="text-[var(--color-text-muted)]">(none)</div>
-              ) : (
-                <div className="space-y-0.5">
-                  {/* Index in the key: repeated headers are exactly what this list
-                      exists to show, so names are not unique. */}
-                  {entry.headers.map(([k, v], i) => (
-                    <div key={`${k}-${i}`} className="flex gap-2 text-micro">
-                      <span className="text-[var(--color-text-muted)] shrink-0">{k}:</span>
-                      <span className="truncate">{v}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <HeaderList title="Response Headers" headers={entry.headers} />
+            {entry.requestHeaders && (
+              <HeaderList title="Request Headers" headers={entry.requestHeaders} />
+            )}
           </div>
         )}
         {tab === "body" && (
           <div>
+            {entry.requestBody && (
+              <>
+                <div className="text-[var(--color-text-muted)] mb-1">Sent:</div>
+                <pre className="whitespace-pre-wrap break-words text-micro text-[var(--color-text-secondary)] bg-[var(--color-hover)] rounded p-1.5 mb-2 max-h-64 overflow-y-auto">
+                  {bodyPreview(entry.requestBody)}
+                </pre>
+                <div className="text-[var(--color-text-muted)] mb-1">Received:</div>
+              </>
+            )}
             {entry.body ? (
               <>
                 <pre className="whitespace-pre-wrap break-words text-micro text-[var(--color-text-secondary)] bg-[var(--color-hover)] rounded p-1.5 max-h-64 overflow-y-auto">
@@ -305,9 +325,7 @@ function EntryRow({
 }) {
   const handleCopyCurl = (e: React.MouseEvent) => {
     e.stopPropagation();
-    withBody(entry)
-      .then((full) => copyText(entryToCurl(full, true)))
-      .catch(() => {});
+    copyText(entryToCurl(entry)).catch(() => {});
   };
   const { path, host } = splitUrl(entry.url);
 

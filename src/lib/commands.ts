@@ -311,16 +311,17 @@ const COMMANDS: Command[] = [
   {
     id: "nav.reload",
     title: "Reload",
-    keys: ["ctrl+r"],
+    // F5 has to be ours: unhandled in the app's own bars, it reloaded the whole app.
+    keys: ["ctrl+r", "f5"],
     icon: RotateCw,
-    run: () => onActiveTab(webviewReload),
+    run: () => void onActiveTab(webviewReload),
   },
   {
     id: "nav.hardReload",
     title: "Hard Reload (bypass cache)",
-    keys: ["ctrl+shift+r"],
+    keys: ["ctrl+shift+r", "ctrl+f5"],
     icon: RotateCw,
-    run: () => onActiveTab(hardReload),
+    run: () => void onActiveTab(hardReload),
   },
   {
     id: "nav.back",

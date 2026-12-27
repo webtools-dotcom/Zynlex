@@ -1,48 +1,37 @@
 import type { NetworkLogEntry } from "@/stores/network";
 
-/** `compact` also drops Cookie/Set-Cookie headers, for pasting somewhere less trusted. */
-export function entryToCurl(entry: NetworkLogEntry, compact = false): string {
-  const skip = compact ? ["content-length", "cookie", "set-cookie"] : ["content-length"];
-  const parts: string[] = [`curl -X ${entry.method} "${entry.url.replace(/"/g, '\\"')}"`];
-  for (const [k, v] of entry.headers) {
-    if (!skip.includes(k.toLowerCase())) {
-      parts.push(`-H "${k}: ${v.replace(/"/g, '\\"')}"`);
-    }
+type Sent = Pick<NetworkLogEntry, "method" | "url" | "requestHeaders" | "requestBody">;
+
+/** Headers the client sets itself: copied, they'd be wrong or refused. */
+const OWN = /^(host|connection|content-length|accept-encoding)$/i;
+/** A page's fetch() may not set these either. */
+const FORBIDDEN = /^(sec-|cookie$|origin$|referer$|user-agent$)/i;
+
+const quote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+
+/**
+ * The request as the page sent it, so running it repeats it: cookies and
+ * tokens included, as in Chrome. Quoted for a POSIX shell (Git Bash, WSL).
+ */
+export function entryToCurl(entry: Sent): string {
+  const parts = [`curl ${quote(entry.url)}`];
+  if (entry.method !== (entry.requestBody ? "POST" : "GET")) parts.push(`-X ${entry.method}`);
+  for (const [k, v] of entry.requestHeaders ?? []) {
+    if (!OWN.test(k)) parts.push(`-H ${quote(`${k}: ${v}`)}`);
   }
-  if (entry.body && entry.body.length > 0 && entry.body.length < 10000) {
-    const escaped = entry.body.replace(/"/g, '\\"').replace(/\n/g, "\\n");
-    parts.push(`-d "${escaped}"`);
-  }
+  if (entry.requestBody) parts.push(`--data-raw ${quote(entry.requestBody)}`);
   return parts.join(" ");
 }
 
-export function entryToFetch(entry: NetworkLogEntry): string {
-  const headers: Record<string, string> = {};
-  for (const [k, v] of entry.headers) {
-    if (k.toLowerCase() !== "content-length") {
-      headers[k] = v;
-    }
-  }
-  const parts: string[] = ["fetch(", `  "${entry.url}",`, "  {"];
-  parts.push(`    method: "${entry.method}",`);
-  if (Object.keys(headers).length > 0) {
-    parts.push("    headers: {");
-    for (const [k, v] of Object.entries(headers)) {
-      parts.push(`      "${k}": "${v.replace(/"/g, '\\"')}",`);
-    }
-    parts.push("    },");
-  }
-  if (entry.body && entry.body.length > 0 && entry.body.length < 10000) {
-    const bodyStr = (() => {
-      try {
-        return JSON.stringify(JSON.parse(entry.body));
-      } catch {
-        return JSON.stringify(entry.body);
-      }
-    })();
-    parts.push(`    body: ${bodyStr},`);
-  }
-  parts.push("  }");
-  parts.push(");");
-  return parts.join("\n");
+export function entryToFetch(entry: Sent): string {
+  const headers = (entry.requestHeaders ?? []).filter(
+    ([k]) => !OWN.test(k) && !FORBIDDEN.test(k),
+  );
+  const init = {
+    method: entry.method,
+    ...(headers.length ? { headers: Object.fromEntries(headers) } : {}),
+    ...(entry.requestBody ? { body: entry.requestBody } : {}),
+    credentials: "include",
+  };
+  return `await fetch(${JSON.stringify(entry.url)}, ${JSON.stringify(init, null, 2)});`;
 }

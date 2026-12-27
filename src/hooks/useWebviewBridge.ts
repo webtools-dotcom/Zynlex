@@ -270,7 +270,12 @@ export function useWebviewBridge(contentAreaRef: React.RefObject<HTMLDivElement 
 
   reconcileVisibilityRef.current = () => {
     if (!IS_TAURI) return;
-    if (isViewportMode()) return;
+    if (isViewportMode() || isChromeOverlayOpen()) {
+      // Rust shows a webview it creates. One made meanwhile (an agent opening a
+      // tab while Settings is up) covered the panel, with no way to reach it.
+      for (const tid of createdTabsRef.current) hideTabWebview(tid).catch(() => {});
+      return;
+    }
     const tabId = getActiveTabId();
     const tab = tabId ? useTabsStore.getState().tabs[tabId] : null;
     if (!tabId || !tab?.url || !createdTabsRef.current.has(tabId)) {
@@ -388,8 +393,9 @@ export function useWebviewBridge(contentAreaRef: React.RefObject<HTMLDivElement 
     const { track, dispose } = tracker();
 
     track(
-      onNewTabRequested((url, openerTabId) => {
-        const id = openTab({ url });
+      onNewTabRequested((url, openerTabId, ownWindow) => {
+        // A sign-in popup: WebView2 opened it as a window of its own.
+        const id = ownWindow ? "" : openTab({ url });
         // Lets an agent's action report the tab it opened (src/agent/popups.ts).
         if (openerTabId) notePopup(openerTabId, id, url);
       }),
@@ -582,6 +588,7 @@ export function useWebviewBridge(contentAreaRef: React.RefObject<HTMLDivElement 
         reconcileVisibilityRef.current();
         return;
       }
+      if (isChromeOverlayOpen()) reconcileVisibilityRef.current();
       setNormal();
     };
 
@@ -834,9 +841,10 @@ export function useWebviewBridge(contentAreaRef: React.RefObject<HTMLDivElement 
           if (!bounds) return;
           // Reserve slot synchronously BEFORE async call.
           createdTabsRef.current.add(tab.id);
-          return createTab(tab.id, tab.url, bounds).catch(() => {
-            createdTabsRef.current.delete(tab.id);
-          });
+          return createTab(tab.id, tab.url, bounds).then(
+            () => reconcileVisibilityRef.current(),
+            () => void createdTabsRef.current.delete(tab.id),
+          );
         })
         .catch(() => {});
     };

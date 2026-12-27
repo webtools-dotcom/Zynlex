@@ -312,7 +312,9 @@ fn handle(msg: &Value, pipe: &mut Option<Pipe>, client: &mut String) -> Option<V
             } else {
                 relay(pipe, client, tool, &args)
             };
-            json!({ "content": [{ "type": "text", "text": text }], "isError": !ok })
+            let mut content = vec![json!({ "type": "text", "text": text })];
+            content.extend(ok.then(|| picture(tool, &text)).flatten());
+            json!({ "content": content, "isError": !ok })
         }
         "ping" => json!({}),
         other => {
@@ -324,6 +326,29 @@ fn handle(msg: &Value, pipe: &mut Option<Pipe>, client: &mut String) -> Option<V
         }
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+/// Largest screenshot sent in the reply (bytes); a bigger one is only its path.
+const MAX_INLINE_SHOT: u64 = 1_000_000;
+
+/// The path in a screenshot's reply, unless it's of a whole page: those are
+/// shrunk until nothing is legible, at full price.
+fn shot_path(text: &str) -> Option<&str> {
+    let line = text.lines().find_map(|l| l.strip_prefix("Saved "))?;
+    let end = line.find(".png")? + 4;
+    (!line[end..].starts_with(" (whole page")).then_some(&line[..end])
+}
+
+/// The screenshot itself, next to its path: reading the file took the agent
+/// another whole turn. Keep in step with `picture` in headless/src/mcp.ts.
+fn picture(tool: &str, text: &str) -> Option<Value> {
+    use base64::Engine;
+    let path = (tool == "screenshot").then(|| shot_path(text)).flatten()?;
+    if std::fs::metadata(path).ok()?.len() > MAX_INLINE_SHOT {
+        return None;
+    }
+    let data = base64::engine::general_purpose::STANDARD.encode(std::fs::read(path).ok()?);
+    Some(json!({ "type": "image", "data": data, "mimeType": "image/png" }))
 }
 
 /// Whether to start ZYNLEX when it isn't running: yes, unless `--no-open`.
@@ -356,7 +381,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{handle, opens_app, run_script, script_in, Host, SCRIPT_LIMIT};
+    use super::{handle, opens_app, run_script, script_in, shot_path, Host, SCRIPT_LIMIT};
     use serde_json::{json, Value};
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -405,6 +430,15 @@ mod tests {
         let (ok, text) = script_in(host, code, "", limit);
         let calls = log.borrow().clone();
         (ok, text, calls)
+    }
+
+    #[test]
+    fn a_screenshot_comes_as_a_picture_unless_its_the_whole_page() {
+        let at = r"C:\Temp\zynlex-agent-1.png";
+        assert_eq!(shot_path(&format!("x\nSaved {at} (e4, 10×10)")), Some(at));
+        assert_eq!(shot_path(&format!("x\nSaved {at}")), Some(at));
+        assert_eq!(shot_path(&format!("x\nSaved {at} (whole page)")), None);
+        assert_eq!(shot_path("No tab"), None);
     }
 
     /// A failed script says what already took effect, and what a rerun would send again.

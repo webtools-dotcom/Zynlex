@@ -88,11 +88,9 @@ export const QUERY = `(function run(sel, root) {
     // frameLocator(): into each same-origin iframe's document (a cross-origin one can't be read).
     if (part === "frame") {
       return scopes.flatMap((e) => {
-        try {
-          return e.contentDocument ? [e.contentDocument] : [];
-        } catch {
-          return [];
-        }
+        if (e.contentDocument) return [e.contentDocument];
+        if (e.localName !== "iframe") return [];
+        throw new Error("The iframe " + (e.src || e.name) + " is from another site, and ZYNLEX can't work inside those yet. Open its URL on its own, or mock what it does.");
       });
     }
     // XPath, as Playwright reads it: xpath=…, or a part starting with // or .. (locator("..") is the parent).

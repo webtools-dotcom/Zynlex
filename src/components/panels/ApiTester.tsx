@@ -28,6 +28,7 @@ import { useServersStore } from "@/stores/servers";
 import { useApiHistoryStore } from "@/stores/apiHistory";
 import { useApiCollectionsStore, type SavedRequest } from "@/stores/apiCollections";
 import { useWorkspacesStore } from "@/stores/workspaces";
+import { parseCurl, withScheme } from "@/lib/curl";
 import { apiFetch } from "@/services/browser";
 import type { HttpMethod, ApiHeader, ApiHistoryEntry } from "@/types";
 
@@ -51,140 +52,6 @@ function defaultHeaders(): ApiHeader[] {
     { id: crypto.randomUUID(), key: "Content-Type", value: "application/json", enabled: true },
     { id: crypto.randomUUID(), key: "Accept", value: "application/json", enabled: true },
   ];
-}
-
-// ── cURL parser ──────────────────────────────────────────────────────
-// Handles:  curl [-X METHOD] [URL] [-H 'k: v']... [-d 'BODY'] [--data-raw 'BODY'] [-u user:pass]
-//          [-F 'k=v'] [--cookie 'x=y'] [-b 'x=y'] [-A 'UA'] [--header 'k: v']
-// Single-quoted, double-quoted, and unquoted arguments are all supported.
-
-interface ParsedCurl {
-  method: HttpMethod;
-  url: string;
-  headers: ApiHeader[];
-  body: string;
-}
-
-function parseCurl(input: string): ParsedCurl {
-  const result: ParsedCurl = {
-    method: "GET",
-    url: "",
-    headers: [],
-    body: "",
-  };
-  const tokens = tokenizeCurl(input);
-  let i = 0;
-  while (i < tokens.length) {
-    const tok = tokens[i];
-    const next = (): string | undefined => tokens[++i];
-
-    if (tok === "-X" || tok === "--request") {
-      const v = next();
-      if (v) {
-        const m = v.toUpperCase() as HttpMethod;
-        if (METHODS.includes(m)) result.method = m;
-      }
-    } else if (tok === "-H" || tok === "--header") {
-      const v = next();
-      if (v) {
-        const idx = v.indexOf(":");
-        if (idx > 0) {
-          result.headers.push({
-            id: crypto.randomUUID(),
-            key: v.slice(0, idx).trim(),
-            value: v.slice(idx + 1).trim(),
-            enabled: true,
-          });
-        }
-      }
-    } else if (
-      tok === "-d" ||
-      tok === "--data" ||
-      tok === "--data-raw" ||
-      tok === "--data-binary" ||
-      tok === "--data-urlencode"
-    ) {
-      const v = next();
-      if (v != null) {
-        result.body += result.body ? "\n" + v : v;
-        if (result.method === "GET") result.method = "POST";
-      }
-    } else if (tok === "-F" || tok === "--form") {
-      const v = next();
-      if (v) {
-        const idx = v.indexOf("=");
-        if (idx > 0) {
-          result.headers.push({
-            id: crypto.randomUUID(),
-            key: v.slice(0, idx).trim(),
-            value: v.slice(idx + 1).trim(),
-            enabled: true,
-          });
-        }
-      }
-    } else if (tok === "-u" || tok === "--user") {
-      const v = next();
-      if (v) {
-        const encoded = btoa(v);
-        result.headers.push({
-          id: crypto.randomUUID(),
-          key: "Authorization",
-          value: `Basic ${encoded}`,
-          enabled: true,
-        });
-      }
-    } else if (tok === "-A" || tok === "--user-agent") {
-      const v = next();
-      if (v) {
-        result.headers.push({
-          id: crypto.randomUUID(),
-          key: "User-Agent",
-          value: v,
-          enabled: true,
-        });
-      }
-    } else if (tok === "-b" || tok === "--cookie") {
-      const v = next();
-      if (v) {
-        result.headers.push({
-          id: crypto.randomUUID(),
-          key: "Cookie",
-          value: v,
-          enabled: true,
-        });
-      }
-    } else if (
-      tok === "-L" ||
-      tok === "--location" ||
-      tok === "-k" ||
-      tok === "--insecure" ||
-      tok === "-s" ||
-      tok === "--silent" ||
-      tok === "-i" ||
-      tok === "--include"
-    ) {
-      // skip flags we don't surface
-    } else if (tok.startsWith("-") && tok.length > 2) {
-      // combined short flags like -sSL, -iL - skip
-    } else if (tok.startsWith("--")) {
-      // unknown long flag - skip the value if it doesn't start with -
-      const v = next();
-      if (v && v.startsWith("-")) i--;
-    } else if (!result.url) {
-      result.url = tok;
-    }
-    i++;
-  }
-  return result;
-}
-
-function tokenizeCurl(input: string): string[] {
-  const out: string[] = [];
-  const re = /\s*('([^'\\]*(?:\\.[^'\\]*)*)'|"([^"\\]*(?:\\.[^"\\]*)*)"|(\S+))/g;
-  for (const m of input.matchAll(re)) {
-    out.push(m[2] ?? m[3] ?? m[4] ?? "");
-  }
-  return out;
 }
 
 // ── JSON formatter ───────────────────────────────────────────────────
@@ -303,7 +170,7 @@ export function ApiTester({ embedded = false, onClose }: ApiTesterProps) {
     try {
       const res = await apiFetch({
         method,
-        url,
+        url: withScheme(url),
         headers: hdrObj,
         body: hasBody ? body : undefined,
       });
@@ -336,7 +203,7 @@ export function ApiTester({ embedded = false, onClose }: ApiTesterProps) {
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setError(`Network error: ${msg}`);
+      setError(msg);
     } finally {
       setSending(false);
     }
@@ -359,7 +226,7 @@ export function ApiTester({ embedded = false, onClose }: ApiTesterProps) {
     const parsed = parseCurl(curlInput);
     setMethod(parsed.method);
     setUrl(parsed.url);
-    setHeaders(parsed.headers.length > 0 ? parsed.headers : defaultHeaders());
+    setHeaders(parsed.headers);
     setBody(parsed.body);
     setCurlInput("");
     setEditorTab("headers");
