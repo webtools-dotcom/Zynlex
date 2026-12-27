@@ -18,6 +18,7 @@ import {
   statusOf,
   tabProblems,
 } from "@/agent/errorGroups";
+import { FrameRefused, frameOf, frameRouter } from "@/agent/frames";
 import type { Host, HostTab } from "@/agent/host";
 import {
   clipRect,
@@ -34,13 +35,14 @@ import {
   popupMark,
   takePopups,
 } from "@/agent/popups";
-import { findError, findExpression, HINT, parseSelector, QUERY } from "@/agent/query";
+import { findError, findExpression, HINT, parseSelector } from "@/agent/query";
 import {
   type AXNode,
   diffSnapshot,
   type FrameTrees,
   formatSnapshot,
   isIframe,
+  markClickable,
   mergeFrames,
   refNamed,
   refNames,
@@ -69,6 +71,15 @@ let host: Host;
 export function setHost(h: Host): void {
   host = h;
 }
+
+/** Every CDP call goes through `cdp`, which finds the frame it's about (src/agent/frames.ts). */
+const {
+  cdp,
+  across,
+  ownerRef,
+  origin: frameOrigin,
+  enter: enterFrame,
+} = frameRouter(() => host);
 
 type Args = Record<string, unknown>;
 
@@ -160,8 +171,12 @@ function consoleLine(e: ConsoleEntry): string {
   return `  ${e.text.replace(/\n/g, "\n    ")}${where}${times}`;
 }
 
+/** A URL short enough for a list: trackers put kilobytes in a query. `id` shows it whole. */
+const listUrl = (url: string) =>
+  url.length > 160 ? `${url.slice(0, 140)}…(${url.length} chars)` : url;
+
 const netLine = (n: NetworkLogEntry) =>
-  `  ${n.id} ${n.method} ${n.statusCode} ${n.durationMs}ms ${n.resourceType} ${n.url}${n.mocked ? " (mocked)" : ""}`;
+  `  ${n.id} ${n.method} ${n.statusCode} ${n.durationMs}ms ${n.resourceType} ${listUrl(n.url)}${n.mocked ? " (mocked)" : ""}`;
 
 function section(title: string, lines: string[]): string[] {
   return lines.length ? [`${lines.length} ${title}:`, ...lines] : [];
@@ -290,7 +305,7 @@ async function closeAgentTab(arg: string): Promise<string> {
   }
   host.closeTab(t.id);
   forgetAgentTab(t.id);
-  for (const m of [emulated, dialogs, flaggedRefs]) m.delete(t.id);
+  for (const m of [emulated, dialogs, flaggedRefs, mice, noise]) m.delete(t.id);
   forgetViews(t.id);
   return `Closed [${shortId(t)}] ${t.url}\n${await tabsTool()}`;
 }
@@ -383,6 +398,33 @@ export const QUIET_PROBE = `(() => {
 })()`;
 
 const SETTLE_TIMEOUT = 10_000;
+/** How long a page known to change by itself, and any other, is given to go still once loaded. */
+const BUSY_DOM_MS = 1000;
+const MOVING_DOM_MS = 3000;
+/** After this, requests that aren't the page's own work (another site's, a repeating poll) aren't waited for. */
+const SIDE_REQUEST_MS = 2000;
+/** How long a page on the web is given to finish loading once its document is parsed. */
+const WEB_LOAD_MS = 4000;
+
+/**
+ * Per tab, what never went quiet the last time it was waited for (a clock, an
+ * ad, a long poll), so the next action doesn't wait the full time for it again.
+ */
+const noise = new Map<string, { dom: boolean; load: boolean; urls: Set<string> }>();
+/** A request's URL without its query; the app gives a bare URL, headless "METHOD url". */
+const requestKey = (r: string) => r.replace(/^[A-Z]+ /, "").split(/[?#]/)[0];
+
+/** Whether a "METHOD url" goes to another site than a page on the web. A local app's requests all count as its own. */
+function isThirdParty(request: string, pageUrl: string): boolean {
+  if (isLoopbackUrl(pageUrl)) return false;
+  // ponytail: the last two labels, so everything under co.uk is one site (it waits longer, never less).
+  const site = (u: string) => new URL(u).hostname.split(".").slice(-2).join(".");
+  try {
+    return site(request.slice(request.indexOf(" ") + 1)) !== site(pageUrl);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Waits until the page has loaded, has no requests in flight and its DOM has
@@ -391,6 +433,10 @@ const SETTLE_TIMEOUT = 10_000;
  */
 async function settle(tabId: string): Promise<string | null> {
   const start = Date.now();
+  const page = host.tab(tabId)?.url ?? "";
+  const known = noise.get(tabId) ?? { dom: false, load: false, urls: new Set<string>() };
+  noise.set(tabId, known);
+  let loaded = false;
   let state = { ready: "", quietMs: 0 };
   let pending: string[] = [];
   while (Date.now() - start < SETTLE_TIMEOUT) {
@@ -399,31 +445,51 @@ async function settle(tabId: string): Promise<string | null> {
     try {
       const r = await orDialog(
         tabId,
-        host.cdp<{ result: { value?: typeof state } }>(tabId, "Runtime.evaluate", {
+        cdp<{ result: { value?: typeof state } }>(tabId, "Runtime.evaluate", {
           expression: QUIET_PROBE,
           returnByValue: true,
         }),
       );
       if (r === DIALOG) return dialogNote(tabId);
       state = r.result.value ?? state;
-      pending = await host.pendingRequests(tabId);
+      const rows = host.networkRows(tabId);
+      const late = Date.now() - start >= SIDE_REQUEST_MS;
+      pending = (await host.pendingRequests(tabId)).filter((r) => {
+        const key = requestKey(r);
+        if (known.urls.has(key)) return false;
+        return !(
+          late &&
+          (isThirdParty(r, page) || rows.some((n) => requestKey(n.url) === key))
+        );
+      });
     } catch {
       // Mid-navigation, or the webview isn't up yet.
       continue;
     }
-    const loading = host.tab(tabId)?.isLoading;
-    if (
-      Date.now() - start >= 300 &&
-      !loading &&
-      state.ready === "complete" &&
-      state.quietMs >= 500 &&
-      !pending.length
-    ) {
+    loaded = !host.tab(tabId)?.isLoading && state.ready === "complete";
+    if (loaded) known.load = false;
+    const waited = Date.now() - start;
+    // On the web one tracker or image can hold the load event for minutes; the page works long before.
+    const usable =
+      loaded ||
+      known.load ||
+      (waited >= WEB_LOAD_MS && state.ready === "interactive" && !isLoopbackUrl(page));
+    if (waited < 300 || !usable || pending.length) continue;
+    if (state.quietMs >= 500) {
+      known.dom = false;
       return null;
     }
+    const limit = known.dom ? BUSY_DOM_MS : MOVING_DOM_MS;
+    if (waited >= limit) {
+      known.dom = true;
+      return "The page keeps changing by itself (animation or polling?), so this didn't wait for it to stop.";
+    }
   }
+  known.load = !loaded;
+  known.dom = state.quietMs < 500;
   if (pending.length) {
-    const shown = pending.slice(0, 3).join(", ");
+    for (const r of pending) known.urls.add(requestKey(r));
+    const shown = pending.slice(0, 3).map(listUrl).join(", ");
     return `Not settled after 10s: ${pending.length} requests pending (${shown}).`;
   }
   return state.ready !== "complete"
@@ -436,7 +502,7 @@ async function showTab(tab: Tab): Promise<void> {
   await host.bringToFront(tab);
   for (let i = 0; i < 50; i++) {
     try {
-      await host.cdp(tab.id, "Runtime.evaluate", { expression: "1" });
+      await cdp(tab.id, "Runtime.evaluate", { expression: "1" });
       return;
     } catch {
       await sleep(100);
@@ -484,14 +550,75 @@ class Snapshots extends Map<string, Seen> {
 }
 const snapshots = new Snapshots();
 
-async function frameAX(tabId: string, frameId?: string): Promise<AXNode[]> {
+async function frameAX(tabId: string, frameId?: string, frame = 0): Promise<AXNode[]> {
   const params = frameId ? { frameId } : {};
-  return (await host.cdp<{ nodes: AXNode[] }>(tabId, "Accessibility.getFullAXTree", params)).nodes;
+  const r = await cdp<{ nodes: AXNode[] }>(tabId, "Accessibility.getFullAXTree", params, frame);
+  return r.nodes;
 }
+
+/** What makes a frame from another site worth its lines: a form to fill in. Ads, videos and maps have none. */
+const FIELD = /^(textbox|searchbox|combobox|spinbutton|checkbox|radio)$/;
 
 interface FrameTree {
   frame: { id: string; securityOrigin?: string };
   childFrames?: FrameTree[];
+}
+
+/**
+ * In-page JS: elements that show a hand cursor but are no control and hold
+ * none, outermost first: a card or row with a click handler. ponytail: the
+ * cursor is the only sign a page gives; a handler without one stays text.
+ */
+const CLICKABLE = `(() => {
+  const control = "a[href],button,input,select,textarea,label,summary,[contenteditable],[role=button],[role=link],[role=tab],[role=option],[role=checkbox],[role=radio],[role=switch],[role=combobox],[role^=menuitem],[role=treeitem]";
+  const hand = (e) => !!e && getComputedStyle(e).cursor === "pointer";
+  const out = [];
+  for (const e of document.querySelectorAll("body :is(div,span,li,td,tr,p,img,article,section,figure,i,h1,h2,h3,h4)")) {
+    if (out.length >= 40) break;
+    if (!hand(e) || hand(e.parentElement) || !e.getClientRects().length) continue;
+    if (e.closest(control) || e.querySelector(control)) continue;
+    if (e.innerText?.trim() || e.title || e.alt || e.ariaLabel) out.push(e);
+  }
+  return out;
+})()`;
+
+/** Each such element's ref with its text. Costs one call on a page that has none. */
+async function clickableRefs(tabId: string): Promise<Map<number, string>> {
+  const refs = new Map<number, string>();
+  const objectGroup = "zynlex-clickable";
+  try {
+    const { result } = await cdp<{ result: { objectId?: string; description?: string } }>(
+      tabId,
+      "Runtime.evaluate",
+      { expression: CLICKABLE, objectGroup },
+    );
+    if (!result.objectId || result.description === "Array(0)") return refs;
+    const names = await cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
+      objectId: result.objectId,
+      functionDeclaration:
+        "function () { return this.map((e) => (e.innerText?.trim() || e.ariaLabel || e.title || e.alt).slice(0, 200)); }",
+      returnByValue: true,
+    });
+    const { result: props } = await cdp<{
+      result: { name: string; value?: { objectId?: string } }[];
+    }>(tabId, "Runtime.getProperties", { objectId: result.objectId, ownProperties: true });
+    await Promise.all(
+      props.map(async (p) => {
+        const text = (names.result.value as string[])[Number(p.name)];
+        if (!text || !p.value?.objectId) return;
+        const { node } = await cdp<{ node: { backendNodeId: number } }>(
+          tabId,
+          "DOM.describeNode",
+          { objectId: p.value.objectId },
+        );
+        refs.set(node.backendNodeId, text);
+      }),
+    );
+    cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+  } catch {
+    // The page went away meanwhile, or answers nothing: the tree alone will do.
+  }
+  return refs;
 }
 
 /** Most iframes walked per snapshot; ad-heavy pages can have dozens. */
@@ -499,14 +626,15 @@ const MAX_FRAMES = 20;
 
 /**
  * The page's tree with its same-origin iframes' trees nested in (CDP gives one
- * tree per frame). Costs nothing extra on a page without iframes. Cross-origin
- * frames, and any frame whose tree can't be read (an out-of-process frame
- * isn't this target's), are marked rather than walked.
+ * tree per frame), and those from another site that hold a form (a card field,
+ * a sign-in) or run on this machine. Costs nothing extra on a page without
+ * iframes. Any other is marked rather than walked.
  */
 async function axTree(tabId: string): Promise<AXNode[]> {
-  const main = await frameAX(tabId);
+  const [tree, clickable] = await Promise.all([frameAX(tabId), clickableRefs(tabId)]);
+  const main = markClickable(tree, clickable);
   if (!main.some(isIframe)) return main;
-  const { frameTree } = await host.cdp<{ frameTree: FrameTree }>(tabId, "Page.getFrameTree");
+  const { frameTree } = await cdp<{ frameTree: FrameTree }>(tabId, "Page.getFrameTree");
   const origins = new Map<string, string>();
   const index = (t: FrameTree) => {
     origins.set(t.frame.id, t.frame.securityOrigin ?? "");
@@ -520,8 +648,7 @@ async function axTree(tabId: string): Promise<AXNode[]> {
     for (const n of nodes.filter(isIframe)) {
       const key = n.backendDOMNodeId;
       if (key == null || frames.has(key) || frames.size >= MAX_FRAMES) continue;
-      const frameId = await host
-        .cdp<{ node: { frameId?: string } }>(tabId, "DOM.describeNode", {
+      const frameId = await cdp<{ node: { frameId?: string } }>(tabId, "DOM.describeNode", {
           backendNodeId: key,
         })
         .then(
@@ -530,12 +657,20 @@ async function axTree(tabId: string): Promise<AXNode[]> {
         );
       // No frame yet: the iframe hasn't loaded anything.
       if (!frameId) continue;
-      if (!home || home === "null" || origins.get(frameId) !== home) {
-        frames.set(key, "cross-origin");
-        continue;
-      }
+      const parent = frameOf(key);
+      const far = parent > 0 || !home || home === "null" || origins.get(frameId) !== home;
       try {
-        const sub = await frameAX(tabId, frameId);
+        const frame = far ? await enterFrame(tabId, parent, frameId) : 0;
+        const sub = await frameAX(tabId, frameId, frame);
+        if (far && !sub.some((x) => !x.ignored && FIELD.test(String(x.role?.value)))) {
+          const { result } = await cdp<Evaluated>(
+            tabId,
+            "Runtime.evaluate",
+            { expression: "location.href", returnByValue: true },
+            frame,
+          );
+          if (!isLoopbackUrl(String(result.value))) throw new Error("Nothing to fill in.");
+        }
         frames.set(key, sub);
         queue.push(sub);
       } catch {
@@ -566,6 +701,7 @@ function parseRef(ref: unknown): number {
 function popupLines(tab: Tab, mark: number | undefined): string[] {
   if (mark == null) return [];
   return takePopups(tab.id, mark).map((p) => {
+    if (!p.tabId) return `Opened a popup window you can't use from here: ${p.url}`;
     const t = host.tab(p.tabId);
     if (!t) return `Opened a new tab, already closed: ${p.url}`;
     const id = shortId(t);
@@ -659,7 +795,7 @@ async function checkTool(args: Args): Promise<string> {
   } else {
     // A read doesn't bring the tab forward, and a tab that isn't loaded
     // (never shown, or discarded) has nothing to wait for.
-    const loaded = await host.cdp(tab.id, "Runtime.evaluate", { expression: "1" }).then(
+    const loaded = await cdp(tab.id, "Runtime.evaluate", { expression: "1" }).then(
       () => true,
       () => false,
     );
@@ -773,7 +909,7 @@ export function vitalsText(v: Vitals): string {
 
 async function readVitals(tabId: string): Promise<string> {
   try {
-    const r = await host.cdp<{ result: { value?: Vitals } }>(tabId, "Runtime.evaluate", {
+    const r = await cdp<{ result: { value?: Vitals } }>(tabId, "Runtime.evaluate", {
       expression: VITALS,
       awaitPromise: true,
       returnByValue: true,
@@ -816,11 +952,51 @@ const KEYS: Record<string, { code: number; text?: string }> = {
   End: { code: 35 },
   PageUp: { code: 33 },
   PageDown: { code: 34 },
+  Insert: { code: 45 },
+  Shift: { code: 16 },
+  Control: { code: 17 },
+  Alt: { code: 18 },
+  Meta: { code: 91 },
   ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, { code: 112 + i }])),
 };
 
 /** CDP's modifier bits, by the names Playwright's key combos use ("Control+a"). */
-const MODIFIERS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Shift: 8 };
+const MODIFIERS: Record<string, number> = {
+  Alt: 1,
+  Control: 2,
+  ControlOrMeta: 2,
+  Ctrl: 2,
+  Meta: 4,
+  Shift: 8,
+};
+
+/** A US keyboard's punctuation: the character, its virtual key code and its `KeyboardEvent.code`. */
+const PUNCTUATION: Record<string, [number, string]> = {
+  ";": [186, "Semicolon"],
+  "=": [187, "Equal"],
+  ",": [188, "Comma"],
+  "-": [189, "Minus"],
+  ".": [190, "Period"],
+  "/": [191, "Slash"],
+  "`": [192, "Backquote"],
+  "[": [219, "BracketLeft"],
+  "\\": [220, "Backslash"],
+  "]": [221, "BracketRight"],
+  "'": [222, "Quote"],
+  " ": [32, "Space"],
+};
+const SHIFTED = "~`!1@2#3$4%5^6&7*8(9)0_-+={[}]|\\:;\"'<,>.?/";
+
+/** The physical key that types `ch`, and whether Shift is held for it; null for one a US keyboard hasn't. */
+function keyFor(ch: string): { code: number; name: string; shift: boolean } | null {
+  const at = SHIFTED.indexOf(ch);
+  const shift = /[A-Z]/.test(ch) || (at >= 0 && at % 2 === 0);
+  const base = shift && at >= 0 ? SHIFTED[at + 1] : ch.toUpperCase();
+  if (/^[A-Z]$/.test(base)) return { code: base.charCodeAt(0), name: `Key${base}`, shift };
+  if (/^\d$/.test(base)) return { code: base.charCodeAt(0), name: `Digit${base}`, shift };
+  const p = PUNCTUATION[base];
+  return p ? { code: p[0], name: p[1], shift } : null;
+}
 
 /**
  * Sends input events in order. A handler that opens a dialog pauses the page
@@ -830,7 +1006,7 @@ const MODIFIERS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4
  */
 async function sendInput(tabId: string, method: string, events: object[]): Promise<void> {
   for (const params of events) {
-    if ((await orDialog(tabId, host.cdp(tabId, method, params))) === DIALOG) return;
+    if ((await orDialog(tabId, cdp(tabId, method, params))) === DIALOG) return;
   }
 }
 
@@ -840,15 +1016,14 @@ async function sendInput(tabId: string, method: string, events: object[]): Promi
  */
 async function pressKey(tabId: string, combo: string): Promise<void> {
   const [, held = "", key = ""] =
-    /^((?:(?:Alt|Control|Ctrl|Meta|Shift)\+)*)(.+)$/.exec(combo) ?? [];
-  const mods = held
+    /^((?:(?:Alt|ControlOrMeta|Control|Ctrl|Meta|Shift)\+)*)(.+)$/s.exec(combo) ?? [];
+  let mods = held
     .split("+")
     .filter(Boolean)
     .reduce((bits, m) => bits | MODIFIERS[m], 0);
   // A single character ("y", "7", "/") types itself, as in Playwright.
-  const k =
-    KEYS[key] ??
-    ([...key].length === 1 ? { code: key.toUpperCase().charCodeAt(0), text: key } : null);
+  const typed = [...key].length === 1 ? keyFor(key) : null;
+  const k = KEYS[key] ?? ([...key].length === 1 ? { code: typed?.code ?? 0, text: key } : null);
   if (!k) {
     const named = Object.keys(KEYS).filter((n) => !/^F\d/.test(n));
     throw new Error(
@@ -858,8 +1033,10 @@ async function pressKey(tabId: string, combo: string): Promise<void> {
   // With Control, Alt or Meta held it's a shortcut, so nothing is typed;
   // Shift alone types the shifted character.
   const text = mods & 7 ? undefined : mods & 8 && k.text ? k.text.toUpperCase() : k.text;
+  if (typed?.shift && !mods) mods = 8;
   const base = {
-    key: key === "Space" ? " " : key,
+    key: key === "Space" ? " " : typed ? (text ?? key) : key,
+    code: typed?.name ?? key,
     windowsVirtualKeyCode: k.code,
     ...(mods ? { modifiers: mods } : {}),
   };
@@ -871,10 +1048,10 @@ async function pressKey(tabId: string, combo: string): Promise<void> {
 
 /** Runs `fn` in the page with the element as `this`; resolves to its return value. */
 async function callOn(tabId: string, backendNodeId: number, fn: string, arg?: unknown) {
-  const { object } = await host.cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
+  const { object } = await cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
     backendNodeId,
   });
-  const r = await host.cdp<{ result: { value?: unknown } }>(tabId, "Runtime.callFunctionOn", {
+  const r = await cdp<{ result: { value?: unknown } }>(tabId, "Runtime.callFunctionOn", {
     objectId: object.objectId,
     functionDeclaration: fn,
     arguments: arg === undefined ? [] : [{ value: arg }],
@@ -883,9 +1060,26 @@ async function callOn(tabId: string, backendNodeId: number, fn: string, arg?: un
   return r.result.value;
 }
 
+/** HIT_TEST at `p`, then the same for each iframe from another site around the element. */
+async function covering(tabId: string, ref: number, p: { x: number; y: number }): Promise<unknown> {
+  const frame = frameOf(ref);
+  if (!frame) return callOn(tabId, ref, HIT_TEST, p);
+  return (
+    (await callOn(tabId, ref, HIT_TEST, await within(tabId, ref, p))) ||
+    covering(tabId, await ownerRef(tabId, frame), p)
+  );
+}
+
+/** A point in the tab's view as the element's own frame counts it. */
+async function within(tabId: string, ref: number, p: { x: number; y: number }) {
+  if (!frameOf(ref)) return p;
+  const o = await frameOrigin(tabId, frameOf(ref));
+  return { x: p.x - o.x, y: p.y - o.y };
+}
+
 /** The element's centre in viewport CSS pixels, as it lies now. */
 async function centre(tabId: string, backendNodeId: number): Promise<{ x: number; y: number }> {
-  const { quads } = await host.cdp<{ quads: number[][] }>(tabId, "DOM.getContentQuads", {
+  const { quads } = await cdp<{ quads: number[][] }>(tabId, "DOM.getContentQuads", {
     backendNodeId,
   });
   const q = quads[0];
@@ -915,6 +1109,9 @@ const HIT_TEST = `function (p) {
   const t = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
   if (!t) return "nothing (it is off screen)";
   if (this === t || this.contains(t)) return "";
+  // A styled checkbox: the real one is hidden behind its label, and a click there ticks it.
+  const label = t.closest("label");
+  if (label && label.control === this) return "";
   const name = (t.getAttribute("aria-label") || t.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 40);
   return t.tagName.toLowerCase() + (t.id ? "#" + t.id : "") + (name ? ' "' + name + '"' : "");
 }`;
@@ -982,7 +1179,8 @@ async function drawMark(
   label: string,
   p?: { x: number; y: number },
 ): Promise<boolean> {
-  return callOn(tabId, backendNodeId, MARK, { label, ms: MARK_MS, ...p }).then(
+  const at = p && (await within(tabId, backendNodeId, p).catch(() => undefined));
+  return callOn(tabId, backendNodeId, MARK, { label, ms: MARK_MS, ...at }).then(
     (drawn) => drawn === true,
     () => false,
   );
@@ -990,7 +1188,7 @@ async function drawMark(
 
 /** Shows the mark on an element that takes keyboard or value input, then gives the developer a moment to see it. */
 async function showMark(tabId: string, backendNodeId: number, label: string): Promise<void> {
-  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => {});
+  await cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => {});
   if (await drawMark(tabId, backendNodeId, label)) await sleep(MARK_LEAD_MS);
 }
 
@@ -1004,10 +1202,12 @@ async function aim(
   tabId: string,
   backendNodeId: number,
   verb: string,
+  force = false,
 ): Promise<{ x: number; y: number }> {
-  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
+  await cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
   let p = await centre(tabId, backendNodeId);
-  let cover = await callOn(tabId, backendNodeId, HIT_TEST, p);
+  if (force) return p;
+  let cover = await covering(tabId, backendNodeId, p);
   if (cover) {
     await callOn(
       tabId,
@@ -1015,7 +1215,7 @@ async function aim(
       `function () { this.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); }`,
     );
     p = await centre(tabId, backendNodeId);
-    cover = await callOn(tabId, backendNodeId, HIT_TEST, p);
+    cover = await covering(tabId, backendNodeId, p);
   }
   if (cover) {
     // visibility:hidden lets clicks through to what's behind: not a cover.
@@ -1037,21 +1237,40 @@ async function aimShown(
   tabId: string,
   backendNodeId: number,
   verb: string,
+  force = false,
 ): Promise<{ x: number; y: number }> {
-  const p = await aim(tabId, backendNodeId, verb);
+  const p = await aim(tabId, backendNodeId, verb, force);
   if (!(await drawMark(tabId, backendNodeId, `agent: ${verb}`, p))) return p;
   await sleep(MARK_LEAD_MS);
-  return aim(tabId, backendNodeId, verb);
+  return aim(tabId, backendNodeId, verb, force);
+}
+
+/** How a click differs from a plain left one. */
+interface ClickHow {
+  button?: string;
+  count?: number;
+  /** Held keys, by the names in MODIFIERS. */
+  modifiers?: string[];
+  /** Click even if something is on top (Playwright's `force`). */
+  force?: boolean;
 }
 
 /** A real mouse click at the element's centre. */
-async function click(tabId: string, backendNodeId: number): Promise<void> {
-  const { x, y } = await aimShown(tabId, backendNodeId, "click");
-  const at = { x, y, button: "left", clickCount: 1 };
+async function click(tabId: string, backendNodeId: number, how: ClickHow = {}): Promise<void> {
+  const { button = "left", count = 1, modifiers: held = [], force } = how;
+  const verb = button === "right" ? "right-click" : count === 2 ? "double-click" : "click";
+  const { x, y } = await aimShown(tabId, backendNodeId, verb, force);
+  const modifiers = held.reduce((bits, m) => bits | (MODIFIERS[m] ?? 0), 0);
   await sendInput(tabId, "Input.dispatchMouseEvent", [
-    { type: "mouseMoved", x, y },
-    { type: "mousePressed", ...at },
-    { type: "mouseReleased", ...at },
+    { type: "mouseMoved", x, y, modifiers },
+    // A double click is two whole clicks, the second one counted 2.
+    ...Array.from({ length: count }, (_, i) => {
+      const at = { x, y, button, modifiers, clickCount: i + 1 };
+      return [
+        { type: "mousePressed", ...at },
+        { type: "mouseReleased", ...at },
+      ];
+    }).flat(),
   ]);
 }
 
@@ -1079,10 +1298,10 @@ export function dragPath(
  * move the source out from under the pointer).
  */
 async function drag(tabId: string, from: number, to: number): Promise<void> {
-  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: to });
+  await cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: to });
   const p = await aimShown(tabId, from, "drag");
   const q = await centre(tabId, to);
-  const cover = await callOn(tabId, to, HIT_TEST, q);
+  const cover = await covering(tabId, to, q);
   if (cover) {
     const why = await hiddenWhy(tabId, to);
     if (why && why !== "gone") throw hiddenError(to, why);
@@ -1123,10 +1342,10 @@ export function historyTarget(
 }
 
 async function goHistory(tabId: string, dir: "back" | "forward"): Promise<void> {
-  const h = await host.cdp<NavigationHistory>(tabId, "Page.getNavigationHistory");
+  const h = await cdp<NavigationHistory>(tabId, "Page.getNavigationHistory");
   const ws = host.tab(tabId)?.workspaceId ?? "";
   const entry = historyTarget(h, dir, (url) => host.canUse(url, ws));
-  await host.cdp(tabId, "Page.navigateToHistoryEntry", { entryId: entry.id });
+  await cdp(tabId, "Page.navigateToHistoryEntry", { entryId: entry.id });
 }
 
 const SELECT_ALL = `function () {
@@ -1151,7 +1370,7 @@ export const TAKES_TEXT = `function () {
   if (tag === "textarea") return field();
   if (tag === "input") {
     const t = (this.type || "text").toLowerCase();
-    const none = ["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color", "hidden"];
+    const none = ["button", "submit", "reset", "checkbox", "radio", "file", "image", "hidden"];
     return none.includes(t) ? "an input of type " + t : field();
   }
   if (tag === "select") return "a <select>";
@@ -1161,12 +1380,40 @@ export const TAKES_TEXT = `function () {
   return "a <" + tag + ">" + (role ? " (role " + role + ")" : "") + " that isn't editable";
 }`;
 
-/** Picks a <select> option by value or label, firing the events frameworks listen for. */
-const CHOOSE_OPTION = `function (v) {
+/**
+ * In-page: sets an input whose value can't be typed as text (a date, a time, a
+ * colour, a range) as its picker would. "" when done, null for any other
+ * element, else why the browser wouldn't take the value. The prototype's
+ * setter, so React sees the change.
+ */
+const SET_PICKED = `function (v) {
+  const like = { date: "2026-12-31", time: "14:30", "datetime-local": "2026-12-31T14:30", month: "2026-12", week: "2026-W53", color: "#ff0000", range: "a number" };
+  if (this.localName !== "input" || !(this.type in like)) return null;
+  const was = this.value;
+  const set = (x) => Object.getOwnPropertyDescriptor(this.ownerDocument.defaultView.HTMLInputElement.prototype, "value").set.call(this, x);
+  set(v);
+  if (v && (this.type === "range" ? Number(this.value) !== Number(v) : this.type === "color" ? this.value !== v.toLowerCase() : !this.value)) {
+    const got = this.value;
+    set(was);
+    return "an input of type " + this.type + ", which doesn't take " + JSON.stringify(v) + (this.type === "range" ? " (nearest: " + got + ")" : " (write it like " + like[this.type] + ")");
+  }
+  this.dispatchEvent(new Event("input", { bubbles: true }));
+  this.dispatchEvent(new Event("change", { bubbles: true }));
+  return "";
+}`;
+
+/** Picks a <select>'s option by value or label (several, for a multiple one), firing the events frameworks listen for. */
+const CHOOSE_OPTION = `function (want) {
   const opts = [...(this.options || [])];
-  const o = opts.find((o) => o.value === v || o.label.trim() === v);
-  if (!o) return "No option " + JSON.stringify(v) + ". Options: " + opts.map((o) => o.label.trim()).join(", ");
-  this.value = o.value;
+  const picked = [];
+  for (const v of [].concat(want)) {
+    const o = opts.find((o) => o.value === v || o.label.trim() === v);
+    if (!o) return "No option " + JSON.stringify(v) + ". Options: " + opts.map((o) => o.label.trim()).join(", ");
+    picked.push(o);
+  }
+  if (this.multiple) for (const o of opts) o.selected = picked.includes(o);
+  else if (picked.length > 1) return "This <select> takes one option, not " + picked.length + ".";
+  else if (picked.length) this.value = picked[0].value;
   this.dispatchEvent(new Event("input", { bubbles: true }));
   this.dispatchEvent(new Event("change", { bubbles: true }));
   return "";
@@ -1216,7 +1463,12 @@ async function rethrowStale(
   action = "",
 ): Promise<never> {
   const msg = err instanceof Error ? err.message : String(err);
-  if (ref != null && /0x80070057|no node|could not find node/i.test(msg)) {
+  if (
+    ref != null &&
+    /0x80070057|no node|could not find node|layout object|content quads|not focusable|detached/i.test(
+      msg,
+    )
+  ) {
     const ids = to == null ? [ref] : [ref, to];
     const whys = await Promise.all(ids.map((id) => hiddenWhy(tab.id, id)));
     const hidden = whys.findIndex((w) => w && w !== "gone");
@@ -1255,10 +1507,10 @@ const FILE_INPUT = `function () {
 
 /** Sets an <input type=file>'s files, as a picked file would; the page gets its input and change events. */
 async function upload(tabId: string, backendNodeId: number, files: string[]): Promise<void> {
-  const { object } = await host.cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
+  const { object } = await cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
     backendNodeId,
   });
-  const { result } = await host.cdp<{
+  const { result } = await cdp<{
     result: { type: string; value?: unknown; objectId?: string };
   }>(tabId, "Runtime.callFunctionOn", {
     objectId: object.objectId,
@@ -1271,7 +1523,7 @@ async function upload(tabId: string, backendNodeId: number, files: string[]): Pr
   }
   const input = result.objectId;
   if (files.length > 1) {
-    const multiple = await host.cdp<{ result: { value?: unknown } }>(
+    const multiple = await cdp<{ result: { value?: unknown } }>(
       tabId,
       "Runtime.callFunctionOn",
       {
@@ -1287,7 +1539,7 @@ async function upload(tabId: string, backendNodeId: number, files: string[]): Pr
     }
   }
   try {
-    await host.cdp(tabId, "DOM.setFileInputFiles", { files, objectId: input });
+    await cdp(tabId, "DOM.setFileInputFiles", { files, objectId: input });
   } catch {
     throw new Error("The browser refused the files. Check that each path is a file that exists.");
   }
@@ -1301,7 +1553,7 @@ async function answerDialog(tab: Tab, accept: boolean, text: string): Promise<st
   if (!d) throw new Error("No dialog is open in this tab.");
   const urlBefore = (host.tab(tab.id) ?? tab).url;
   const mark = actionMark();
-  await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
+  await cdp(tab.id, "Page.handleJavaScriptDialog", {
     accept,
     ...(d.type === "prompt" && accept ? { promptText: text } : {}),
   });
@@ -1317,10 +1569,19 @@ interface Step {
   ref: number | null;
   to: number | null;
   files: string[];
+  how?: ClickHow;
+  /** Options for a multiple <select> (`text` names one). */
+  values?: string[];
 }
 
+/** Clicks with a name of their own in `act`. */
+const CLICKS: Record<string, ClickHow> = {
+  click: {},
+  dblclick: { count: 2 },
+  rightclick: { button: "right" },
+};
 const ACTIONS = [
-  "click",
+  ...Object.keys(CLICKS),
   "hover",
   "drag",
   "type",
@@ -1352,6 +1613,7 @@ function parseStep(a: Args): Step {
     ref: noRef ? null : parseRef(a.ref),
     to: action === "drag" ? parseRef(a.to) : null,
     files: action === "upload" ? uploadPaths(a.files) : [],
+    how: CLICKS[action],
   };
 }
 
@@ -1362,7 +1624,7 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
     const d = dialogs.get(tab.id);
     if (!d) throw new Error("No dialog is open in this tab.");
     const accept = action === "accept";
-    await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
+    await cdp(tab.id, "Page.handleJavaScriptDialog", {
       accept,
       ...(d.type === "prompt" && accept ? { promptText: text } : {}),
     });
@@ -1386,8 +1648,8 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
     if (ref != null && ["type", "select", "press", "upload"].includes(action)) {
       await showMark(tab.id, ref, `agent: ${action === "press" ? `press ${text}` : action}`);
     }
-    if (action === "click") {
-      await click(tab.id, ref as number);
+    if (action in CLICKS) {
+      await click(tab.id, ref as number, st.how);
     } else if (action === "hover") {
       await hover(tab.id, ref as number);
     } else if (action === "drag") {
@@ -1395,16 +1657,20 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
     } else if (action === "back" || action === "forward") {
       await goHistory(tab.id, action);
     } else if (action === "type") {
-      await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
-      await callOn(tab.id, ref as number, SELECT_ALL);
-      // insertText replaces the selection; with nothing to insert, delete it.
-      if (text) await host.cdp(tab.id, "Input.insertText", { text });
-      else await pressKey(tab.id, "Backspace");
+      const not = await callOn(tab.id, ref as number, SET_PICKED, text);
+      if (not) throw new Error(`e${ref} is ${not}. Nothing was done.`);
+      if (not !== "") {
+        await cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+        await callOn(tab.id, ref as number, SELECT_ALL);
+        // insertText replaces the selection; with nothing to insert, delete it.
+        if (text) await cdp(tab.id, "Input.insertText", { text });
+        else await pressKey(tab.id, "Backspace");
+      }
     } else if (action === "select") {
-      const err = await callOn(tab.id, ref as number, CHOOSE_OPTION, text);
+      const err = await callOn(tab.id, ref as number, CHOOSE_OPTION, st.values ?? text);
       if (err) throw new Error(String(err));
     } else if (action === "press") {
-      if (ref != null) await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+      if (ref != null) await cdp(tab.id, "DOM.focus", { backendNodeId: ref });
       await pressKey(tab.id, text);
     } else if (action === "upload") {
       await upload(tab.id, ref as number, files);
@@ -1426,7 +1692,7 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
               ? `Attached ${files.map(baseName).join(", ")} to ${label}`
               : action === "back" || action === "forward"
                 ? `Went ${action}`
-                : `Clicked ${label}`;
+                : `${action === "dblclick" ? "Double-clicked" : action === "rightclick" ? "Right-clicked" : "Clicked"} ${label}`;
 }
 
 /** Per tab, refs the developer flagged: they can be elements the outline leaves out (a clickable div). */
@@ -1632,6 +1898,35 @@ function pageWrites(args: Args): string {
   return JSON.stringify({ last, list });
 }
 
+/** Why the tab shows the browser's own error page instead of a site ("ERR_CONNECTION_REFUSED"); "" when it doesn't. */
+async function loadFailure(tabId: string): Promise<string> {
+  const r = await cdp<Evaluated>(tabId, "Runtime.evaluate", {
+      expression: `location.protocol === "chrome-error:" ? (/(?:ERR|DNS)_[A-Z0-9_]+|HTTP ERROR \\d+/.exec(document.body ? document.body.innerText : "") || ["the browser showed its error page"])[0] : ""`,
+      returnByValue: true,
+    })
+    .catch(() => null);
+  return typeof r?.result?.value === "string" ? r.result.value : "";
+}
+const serverHint = (url: string) => (isLoopbackUrl(url) ? " Is the dev server running?" : "");
+
+/**
+ * The status the page's own document came back with (null if it wasn't
+ * recorded: a cached page, a service worker). Throws when there was no
+ * response at all, as Playwright's goto does: a dead server is not a page.
+ */
+async function documentStatus(tabId: string, asked: string): Promise<number | null> {
+  // Where a redirect ended, or (on an error page) what was asked for.
+  const at = [host.tab(tabId)?.url ?? "", asked].map(requestKey);
+  const row = host
+    .networkRows(tabId)
+    .filter((n) => n.resourceType === "document" && at.includes(requestKey(n.url)))
+    .pop();
+  if (row) return row.statusCode;
+  const failed = await loadFailure(tabId);
+  if (failed) throw new Error(`Couldn't load ${asked}: ${failed}.${serverHint(asked)}`);
+  return null;
+}
+
 /** The URL `open` was asked for, scheme added; empty if none was given. */
 function openUrl(args: Args): string {
   const raw = typeof args.url === "string" ? args.url.trim() : "";
@@ -1662,6 +1957,8 @@ async function openTool(args: Args): Promise<string> {
   // A fresh page: report it whole, not as a diff against an old visit.
   snapshots.delete(view(tab));
   const lines = await consequences(tab, url);
+  const failed = await loadFailure(id);
+  if (failed) lines.unshift(`Couldn't load it: ${failed}.${serverHint(url)}`);
   // The header already says where the page is; "Navigated to" would only
   // echo a redirect or a trailing slash.
   return [
@@ -1723,11 +2020,15 @@ async function requestDetail(tab: Tab, entry: NetworkLogEntry): Promise<string> 
   return [
     `${n.method} ${n.statusCode} ${n.reasonPhrase} ${n.url}`.trim(),
     `${n.resourceType}, ${n.durationMs}ms${n.mocked ? ", served by a ZYNLEX mock" : ""}${n.bodyTruncated ? ", body capped at 64 KB" : ""}`,
+    // What the app sent: half of every "the API says 400" question.
+    n.requestBody ? `Sent: ${cut(n.requestBody, 1000)}` : "",
     "Response headers:",
     ...n.headers.map(([k, v]) => `  ${k}: ${v}`),
     "Body:",
     body,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Whitespace collapsed, cut at `max` with the full length noted. */
@@ -1768,7 +2069,7 @@ function socketDetail(s: SocketLog, now: number, all = false): string {
 }
 
 const lostLine = (e: ConsoleEntry) =>
-  `  ${statusOf(e.text)} ${e.url}${e.count > 1 ? ` ×${e.count}` : ""}`;
+  `  ${statusOf(e.text)} ${listUrl(e.url)}${e.count > 1 ? ` ×${e.count}` : ""}`;
 
 async function networkTool(args: Args): Promise<string> {
   const tab = tabOf(args);
@@ -1829,9 +2130,9 @@ async function networkTool(args: Args): Promise<string> {
 async function unemulate(tabId: string): Promise<void> {
   const current = emulated.get(tabId);
   if (!current) return;
-  await host.cdp(tabId, "Emulation.setUserAgentOverride", { userAgent: current.originalUa });
-  await host.cdp(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false });
-  await host.cdp(tabId, "Emulation.clearDeviceMetricsOverride");
+  await cdp(tabId, "Emulation.setUserAgentOverride", { userAgent: current.originalUa });
+  await cdp(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp(tabId, "Emulation.clearDeviceMetricsOverride");
   emulated.delete(tabId);
 }
 
@@ -1864,12 +2165,11 @@ async function applySetup(tabId: string, client: number, setup: ScriptSetup | nu
   mine.set(tabId, now);
   for (const identifier of was.ids) {
     // Gone already if the tab's webview was made anew since: nothing to remove.
-    await host
-      .cdp(tabId, "Page.removeScriptToEvaluateOnNewDocument", { identifier })
+    await cdp(tabId, "Page.removeScriptToEvaluateOnNewDocument", { identifier })
       .catch(() => {});
   }
   for (const source of setup?.init ?? []) {
-    const r = await host.cdp<{ identifier: string }>(
+    const r = await cdp<{ identifier: string }>(
       tabId,
       "Page.addScriptToEvaluateOnNewDocument",
       { source },
@@ -1878,13 +2178,13 @@ async function applySetup(tabId: string, client: number, setup: ScriptSetup | nu
   }
   if (was.block || now.block) {
     // Not `urls`: those match anywhere in a URL, so /api/orders would block /api/orders/1 too.
-    await host.cdp(tabId, "Network.setBlockedURLs", {
+    await cdp(tabId, "Network.setBlockedURLs", {
       urlPatterns: (setup?.block ?? []).map((urlPattern) => ({ urlPattern, block: true })),
     });
   }
   if (was.media || now.media) {
     const m = setup?.media;
-    await host.cdp(tabId, "Emulation.setEmulatedMedia", {
+    await cdp(tabId, "Emulation.setEmulatedMedia", {
       media: m?.media ?? "",
       features: Object.entries(m?.features ?? {}).map(([name, value]) => ({ name, value })),
     });
@@ -1960,7 +2260,7 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
     current?.originalUa ??
     String(
       (
-        await host.cdp<{ result: { value?: unknown } }>(tab.id, "Runtime.evaluate", {
+        await cdp<{ result: { value?: unknown } }>(tab.id, "Runtime.evaluate", {
           expression: "navigator.userAgent",
           returnByValue: true,
         })
@@ -1968,14 +2268,14 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
     );
   // User agent and touch before the size: the size change fires the page's
   // resize handlers, and they should already see the device they're on.
-  await host.cdp(tab.id, "Emulation.setUserAgentOverride", {
+  await cdp(tab.id, "Emulation.setUserAgentOverride", {
     userAgent: preset.userAgent ?? originalUa,
   });
-  await host.cdp(tab.id, "Emulation.setTouchEmulationEnabled", {
+  await cdp(tab.id, "Emulation.setTouchEmulationEnabled", {
     enabled: preset.touch,
     ...(preset.touch ? { maxTouchPoints: 5 } : {}),
   });
-  await host.cdp(tab.id, "Emulation.setDeviceMetricsOverride", {
+  await cdp(tab.id, "Emulation.setDeviceMetricsOverride", {
     width: preset.width,
     height: preset.height,
     deviceScaleFactor: preset.deviceScaleFactor,
@@ -1983,7 +2283,7 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
   });
   // Without this, Chromium's mobile shrink-to-fit zooms out a page that
   // overflows (see docs/architecture.md, Viewport emulation).
-  await host.cdp(tab.id, "Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+  await cdp(tab.id, "Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
   emulated.set(tab.id, { ...preset, originalUa });
   // A script's setViewportSize wants the size, not a report of the page.
   if (quiet) return "";
@@ -2049,8 +2349,7 @@ const GROW_SCROLLER = `(() => {
 async function screenshotTool(args: Args): Promise<string> {
   const tab = tabOf(args);
   // The agent wants the page, not its own action marks. ponytail: top document only.
-  await host
-    .cdp(tab.id, "Runtime.evaluate", {
+  await cdp(tab.id, "Runtime.evaluate", {
       expression: `document.querySelectorAll("zynlex-agent-mark").forEach((m) => m.remove())`,
     })
     .catch(() => {});
@@ -2062,8 +2361,7 @@ async function screenshotTool(args: Args): Promise<string> {
     // An app that scrolls inside its own container (Streamlit, dashboards)
     // has a page no taller than the window: let that container grow for the
     // shot, then put everything back.
-    const grown = await host
-      .cdp<Evaluated>(tab.id, "Runtime.evaluate", {
+    const grown = await cdp<Evaluated>(tab.id, "Runtime.evaluate", {
         expression: GROW_SCROLLER,
         returnByValue: true,
       })
@@ -2075,8 +2373,7 @@ async function screenshotTool(args: Args): Promise<string> {
       return `${header(tab)}\nSaved ${path} (whole page${whole})${await pixelScale(tab.id)}`;
     } finally {
       if (inner) {
-        await host
-          .cdp(tab.id, "Runtime.evaluate", {
+        await cdp(tab.id, "Runtime.evaluate", {
             expression: "window.__zynlexUngrow?.()",
           })
           .catch(() => {});
@@ -2089,11 +2386,11 @@ async function screenshotTool(args: Args): Promise<string> {
   try {
     // Scrolled into view first, so lazy content in it has loaded and it's
     // laid out where the user would see it.
-    await host.cdp(tab.id, "DOM.scrollIntoViewIfNeeded", { backendNodeId: ref });
-    const { quads } = await host.cdp<{ quads: number[][] }>(tab.id, "DOM.getContentQuads", {
+    await cdp(tab.id, "DOM.scrollIntoViewIfNeeded", { backendNodeId: ref });
+    const { quads } = await cdp<{ quads: number[][] }>(tab.id, "DOM.getContentQuads", {
       backendNodeId: ref,
     });
-    const m = await host.cdp<LayoutMetrics>(tab.id, "Page.getLayoutMetrics");
+    const m = await cdp<LayoutMetrics>(tab.id, "Page.getLayoutMetrics");
     const vp = m.cssLayoutViewport ?? m.layoutViewport;
     clip = clipRect(quads, { x: vp?.pageX ?? 0, y: vp?.pageY ?? 0 });
   } catch (err) {
@@ -2110,8 +2407,7 @@ async function screenshotTool(args: Args): Promise<string> {
  * otherwise reads every size 25% too big.
  */
 async function pixelScale(tabId: string): Promise<string> {
-  const r = await host
-    .cdp<Evaluated>(tabId, "Runtime.evaluate", {
+  const r = await cdp<Evaluated>(tabId, "Runtime.evaluate", {
       expression: "devicePixelRatio",
       returnByValue: true,
     })
@@ -2131,15 +2427,6 @@ export function cut(text: string, max: number): string {
   return text.length > max
     ? `${text.slice(0, max)}\n… (${text.length - max} more chars cut; return a smaller part)`
     : text;
-}
-
-/**
- * What `eval` hands Runtime.evaluate. Code with a `return` is an async
- * function body; anything else is an expression (replMode allows top-level
- * `await` in it).
- */
-export function evalSource(code: string): string {
-  return /\breturn\b/.test(code) ? `(async () => {\n${code}\n})()` : code;
 }
 
 interface RemoteObject {
@@ -2170,33 +2457,36 @@ type Evaluated = {
 async function evaluateIn(
   tabId: string,
   expression: string,
+  frame = 0,
 ): Promise<Evaluated | typeof DIALOG | null> {
   // replMode ignores awaitPromise, so a promise (an async body, fetch().then…)
   // came back as `{}`. Take a handle instead, await it if it's a promise, then
   // read the value.
   const call = async (): Promise<Evaluated> => {
-    const r = await host.cdp<Evaluated>(tabId, "Runtime.evaluate", {
-      expression,
-      objectGroup: EVAL_GROUP,
-      replMode: true,
-      userGesture: true,
-    });
+    const r = await cdp<Evaluated>(
+      tabId,
+      "Runtime.evaluate",
+      { expression, objectGroup: EVAL_GROUP, replMode: true, userGesture: true },
+      frame,
+    );
     const id = r.result.objectId;
     if (r.exceptionDetails || !id) return r;
     return r.result.subtype === "promise"
-      ? host.cdp<Evaluated>(tabId, "Runtime.awaitPromise", {
+      ? cdp<Evaluated>(tabId, "Runtime.awaitPromise", {
           promiseObjectId: id,
           returnByValue: true,
         })
-      : host.cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
-          objectId: id,
-          functionDeclaration: "function () { return this; }",
-          returnByValue: true,
-        });
+      : r.result.type === "function"
+        ? r
+        : cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
+            objectId: id,
+            functionDeclaration: "function () { return this; }",
+            returnByValue: true,
+          });
   };
   return Promise.race([orDialog(tabId, call()), sleep(EVAL_TIMEOUT).then(() => null)]).finally(
     () => {
-      host.cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup: EVAL_GROUP }).catch(() => {});
+      cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup: EVAL_GROUP }).catch(() => {});
     },
   );
 }
@@ -2210,7 +2500,20 @@ async function evalTool(args: Args): Promise<string> {
   if (!code)
     throw new Error("Pass code: a JS expression, or a function body that returns a value.");
   await showTab(tab);
-  const r = await evaluateIn(tab.id, evalSource(code));
+  // As it is first (replMode allows top-level `await`). A `return` outside any
+  // function doesn't even compile, so nothing ran: it's a function body then.
+  // Searching the code for "return" instead took `(() => { return 1 })()` for one.
+  let r = await evaluateIn(tab.id, code);
+  if (
+    r &&
+    r !== DIALOG &&
+    /Illegal return/.test(r.exceptionDetails?.exception?.description ?? "")
+  ) {
+    r = await evaluateIn(tab.id, `(async () => {\n${code}\n})()`);
+  } else if (r && r !== DIALOG && !r.exceptionDetails && r.result.type === "function") {
+    // `() => document.title`, as Playwright's evaluate takes it.
+    r = await evaluateIn(tab.id, `(${code.replace(/;\s*$/, "")})()`);
+  }
   if (r === DIALOG) return `${header(tab)}\n${dialogNote(tab.id)}`;
   if (r === null) {
     throw new Error(`No value after ${EVAL_TIMEOUT / 1000}s (a promise that never settles?).`);
@@ -2247,19 +2550,23 @@ async function gotoNewTab(args: Args): Promise<string> {
   await sleep(150);
   const unsettled = await settle(id);
   const now = host.tab(id)?.url ?? url;
-  return JSON.stringify({ url: now, unsettled, dialog: dialogs.get(id) ?? null });
+  const dialog = dialogs.get(id) ?? null;
+  const status = dialog ? null : await documentStatus(id, url);
+  return JSON.stringify({ url: now, status, unsettled, dialog });
 }
 
 /** How long a `page` action waits for its selector to match (Playwright's auto-wait, shorter). */
 const FIND_TIMEOUT = 10_000;
 
 /** " On the page: …" (its visible controls), or "" if the page can't be read. */
-async function pageHint(tabId: string): Promise<string> {
+async function pageHint(tabId: string, frame = 0): Promise<string> {
   try {
-    const r = await host.cdp<Evaluated>(tabId, "Runtime.evaluate", {
-      expression: HINT,
-      returnByValue: true,
-    });
+    const r = await cdp<Evaluated>(
+      tabId,
+      "Runtime.evaluate",
+      { expression: HINT, returnByValue: true },
+      frame,
+    );
     const list = typeof r.result.value === "string" ? r.result.value : "";
     return list ? ` On the page: ${list}` : "";
   } catch {
@@ -2268,27 +2575,42 @@ async function pageHint(tabId: string): Promise<string> {
 }
 
 /** The element a `page` action names, as a ref; waits for it to appear. */
-async function findRef(tab: Tab, sel: string, nth: number | null): Promise<number> {
+async function findRef(
+  tab: Tab,
+  sel: string,
+  nth: number | null,
+  timeout = FIND_TIMEOUT,
+): Promise<number> {
   const start = Date.now();
   let why = "none:0";
-  while (Date.now() - start < FIND_TIMEOUT) {
+  let frame = 0;
+  while (Date.now() - start < timeout) {
     if (dialogs.has(tab.id)) throw new Error(dialogNote(tab.id) ?? "A dialog is open.");
     let r: Evaluated;
     try {
-      r = await host.cdp<Evaluated>(tab.id, "Runtime.evaluate", {
-        expression: findExpression(sel, nth),
-        objectGroup: EVAL_GROUP,
-      });
-    } catch {
+      ({ r, frame } = await across(
+        tab.id,
+        (query) => findExpression(sel, nth, query),
+        (expression, f) =>
+          cdp<Evaluated>(
+            tab.id,
+            "Runtime.evaluate",
+            { expression, objectGroup: EVAL_GROUP },
+            f,
+          ),
+        (got) => got.exceptionDetails?.exception?.description,
+      ));
+    } catch (err) {
+      if (err instanceof FrameRefused) throw err;
       // Mid-navigation: the next try reads the new document.
       await sleep(100);
       continue;
     }
     if (r.exceptionDetails) {
-      throw new Error(`Bad selector ${JSON.stringify(sel)}: ${threw(r.exceptionDetails)}`);
+      throw new Error(`Bad selector ${JSON.stringify(sel)}: ${threw(r.exceptionDetails).split("\n")[0]}`);
     }
     if (r.result.subtype === "node" && r.result.objectId) {
-      const { node } = await host.cdp<{ node: { backendNodeId: number } }>(
+      const { node } = await cdp<{ node: { backendNodeId: number } }>(
         tab.id,
         "DOM.describeNode",
         { objectId: r.result.objectId },
@@ -2300,7 +2622,65 @@ async function findRef(tab: Tab, sel: string, nth: number | null): Promise<numbe
     if (why.startsWith("strict:")) break;
     await sleep(100);
   }
-  throw new Error(findError(sel, why) + (why.startsWith("none") ? await pageHint(tab.id) : ""));
+  throw new Error(findError(sel, why) + (why.startsWith("none") ? await pageHint(tab.id, frame) : ""));
+}
+
+/** In-page: "" when the element can take input now, else "hidden (why)", "disabled" or "gone". */
+const NOT_READY = `function (o) {
+  const h = o.seen ? (${HIDDEN}).call(this) : "";
+  if (h === "gone") return h;
+  if (h) return "hidden (" + h + ")";
+  return o.enabled && (this.matches(":disabled") || this.closest('[aria-disabled="true"]')) ? "disabled" : "";
+}`;
+/** How long an element that's there may stay hidden or disabled, and one that's covered or missing an option may stay so. */
+const READY_TIMEOUT = 5000;
+const CLEAR_TIMEOUT = 3000;
+
+/**
+ * Finds the element and runs `act` on it once it can take the action, as
+ * Playwright does: a button that's still disabled, a dialog fading in, an
+ * overlay fading out or a list being redrawn is waited for, not failed on
+ * (or clicked while disabled, which does nothing and looks like success).
+ */
+async function whenReady(
+  tab: Tab,
+  sel: string,
+  nth: number | null,
+  action: string,
+  timeout: number | undefined,
+  force: boolean,
+  act: (ref: number) => Promise<void>,
+): Promise<void> {
+  const start = Date.now();
+  const past = (limit: number) => Date.now() - start >= (timeout ?? limit);
+  // A file input or a native select behind a styled one is hidden for good, and works.
+  const need = {
+    seen: !force && ["click", "hover", "type", "drag"].includes(action),
+    enabled: !force && ["click", "type", "select"].includes(action),
+  };
+  for (;;) {
+    const ref = await findRef(tab, sel, nth, timeout);
+    const why = await callOn(tab.id, ref, NOT_READY, need).then(
+      (v) => (typeof v === "string" ? v : ""),
+      () => "gone",
+    );
+    if (!why) {
+      try {
+        return await act(ref);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const mayPass = /^Stale ref| is covered by |^No option |^e\d+ is hidden/.test(msg);
+        if (!mayPass || past(CLEAR_TIMEOUT)) throw err;
+      }
+    } else if (past(READY_TIMEOUT)) {
+      throw new Error(
+        why === "gone"
+          ? `${JSON.stringify(sel)} is replaced by the page faster than it can be used. Nothing was done.`
+          : `${JSON.stringify(sel)} is ${why} and stayed that way. Nothing was done.`,
+      );
+    }
+    await sleep(100);
+  }
 }
 
 const PAGE_ACTIONS = [
@@ -2358,19 +2738,29 @@ async function pageTool(args: Args): Promise<string> {
       const text = typeof args.text === "string" ? args.text : "";
       const sel = args.selector == null ? null : parseSelector(args.selector);
       const nth = typeof args.nth === "number" ? args.nth : null;
-      const ref = sel == null ? null : await findRef(tab, sel, nth);
-      if (ref == null && !PAGE_NO_TARGET.includes(action)) {
+      const timeout =
+        typeof args.timeout === "number" && args.timeout > 0
+          ? Math.min(args.timeout, 60_000)
+          : undefined;
+      if (sel == null && !PAGE_NO_TARGET.includes(action)) {
         throw new Error(`${action} needs a selector.`);
       }
       if (action === "insert") {
-        // Playwright's type()/keyboard.type(): adds to what's there, one
-        // character (one input event) at a time, `delay` ms apart, so a
-        // search box's per-keystroke requests race as they do for a person.
-        if (ref != null) await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+        // Playwright's type()/keyboard.type(): adds to what's there, one key
+        // at a time, `delay` ms apart, so a search box's per-keystroke
+        // requests race as they do for a person, and handlers on keydown or
+        // keyup (code boxes that jump ahead, terminals) see each key.
+        if (sel != null) {
+          const ref = await findRef(tab, sel, nth, timeout);
+          await cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+        }
         const delay = Math.min(Math.max(Number(args.delay) || 0, 0), 1000);
         for (const ch of text) {
-          const r = await orDialog(tab.id, host.cdp(tab.id, "Input.insertText", { text: ch }));
-          if (r === DIALOG) break;
+          if (ch === "\n") await pressKey(tab.id, "Enter");
+          else if (keyFor(ch)) await pressKey(tab.id, ch);
+          // Not on a keyboard (é, 日, 🙂): typed as an input method would.
+          else await orDialog(tab.id, cdp(tab.id, "Input.insertText", { text: ch }));
+          if (dialogs.has(tab.id)) break;
           if (delay) await sleep(delay);
         }
       } else {
@@ -2383,8 +2773,20 @@ async function pageTool(args: Args): Promise<string> {
               )
             : null;
         const files = action === "upload" ? uploadPaths(args.files) : [];
-        const step = { action, text, ref, to, files };
-        await doStep(tab, step, () => (sel ? JSON.stringify(sel) : ""));
+        const strings = (v: unknown) =>
+          Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined;
+        const how: ClickHow = {
+          button: typeof args.button === "string" ? args.button : undefined,
+          count: args.clickCount === 2 ? 2 : args.clickCount === 3 ? 3 : 1,
+          modifiers: strings(args.modifiers),
+          force: args.force === true,
+        };
+        const step = { action, text, to, files, how, values: strings(args.values) };
+        const act = async (ref: number | null) => {
+          await doStep(tab, { ...step, ref }, () => (sel ? JSON.stringify(sel) : ""));
+        };
+        if (sel == null) await act(null);
+        else await whenReady(tab, sel, nth, action, timeout, !!how.force, act);
       }
       if (!dialogs.has(tab.id)) await settle(tab.id);
       return out({ dialog: dialogNow() });
@@ -2437,14 +2839,21 @@ async function pageTool(args: Args): Promise<string> {
         throw new Error(`Unknown mouse action "${String(args.kind)}".`);
       }
       await sendInput(tab.id, "Input.dispatchMouseEvent", events);
-      if (!dialogs.has(tab.id)) await settle(tab.id);
+      // Moving changes little and comes in dozens (a drag, a drawing): a frame is enough.
+      if (args.kind === "move" || args.kind === "down") await sleep(20);
+      else if (!dialogs.has(tab.id)) await settle(tab.id);
       return out({ dialog: dialogNow() });
     }
     case "eval": {
       const expression = typeof args.expression === "string" ? args.expression : "";
       if (!expression) throw new Error("Pass an expression.");
       if (dialogs.has(tab.id)) throw new Error(dialogNote(tab.id) ?? "A dialog is open.");
-      const r = await evaluateIn(tab.id, `((__zq) => (${expression}))(${QUERY})`);
+      const { r } = await across(
+        tab.id,
+        (query) => `((__zq) => (${expression}))(${query})`,
+        (code, frame) => evaluateIn(tab.id, code, frame),
+        (got) => (got && got !== DIALOG ? got.exceptionDetails?.exception?.description : undefined),
+      );
       if (r === DIALOG) return out({ dialog: dialogNow() });
       if (r === null) throw new Error(`No value after ${EVAL_TIMEOUT / 1000}s.`);
       if (r.exceptionDetails) throw new Error(threw(r.exceptionDetails));
@@ -2490,7 +2899,7 @@ async function pageTool(args: Args): Promise<string> {
     case "cookies": {
       // context().cookies(): the tab's own URL's cookies (httpOnly ones too), nothing wider.
       const url = (host.tab(tab.id) ?? tab).url;
-      const r = await host.cdp<{ cookies: unknown[] }>(tab.id, "Network.getCookies", {
+      const r = await cdp<{ cookies: unknown[] }>(tab.id, "Network.getCookies", {
         urls: [url],
       });
       return out({ value: r.cookies });
@@ -2513,7 +2922,7 @@ async function pageTool(args: Args): Promise<string> {
       // Another #route of it goes there first, or the reload lands on the old route.
       const sameDoc = url.split("#")[0] === base.split("#")[0];
       if (sameDoc && url !== base) {
-        await host.cdp(tab.id, "Runtime.evaluate", {
+        await cdp(tab.id, "Runtime.evaluate", {
           expression: `location.href = ${JSON.stringify(url)}`,
         });
       }
@@ -2521,7 +2930,8 @@ async function pageTool(args: Args): Promise<string> {
       await sleep(150);
       const unsettled = await settle(tab.id);
       const now = host.tab(tab.id)?.url ?? url;
-      return out({ url: now, unsettled, dialog: dialogNow() });
+      const status = dialogNow() ? null : await documentStatus(tab.id, url);
+      return out({ url: now, status, unsettled, dialog: dialogNow() });
     }
     case "reload": {
       await showTab(tab);
@@ -2536,7 +2946,7 @@ async function pageTool(args: Args): Promise<string> {
       const d = dialogNow();
       if (!d) throw new Error("No dialog is open in this tab.");
       const accept = args.accept === true;
-      await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
+      await cdp(tab.id, "Page.handleJavaScriptDialog", {
         accept,
         ...(d.type === "prompt" && accept && typeof args.text === "string"
           ? { promptText: args.text }
@@ -2550,8 +2960,36 @@ async function pageTool(args: Args): Promise<string> {
       const t = host.tab(tab.id) ?? tab;
       return out({ url: t.url, title: t.title, tab: shortId(t), dialog: dialogNow() });
     }
-    case "problems":
-      return out({ lines: newProblems(tab) });
+    case "problems": {
+      const since = typeof args.since === "number" ? args.since : Number.POSITIVE_INFINITY;
+      return out({
+        lines: [...downloadLines(host.downloads(), tab.id, since), ...newProblems(tab)],
+      });
+    }
+    case "console": {
+      // page.on("console") and page.on("pageerror"): everything kept, oldest first.
+      const order = (e: ConsoleEntry) => Number(e.id.slice(4)) || 0;
+      const list = [...host.consoleEntries(tab.id), ...host.consoleLogs(tab.id)]
+        .sort((a, b) => order(a) - order(b))
+        .map(({ id, level, source, text: said, url, line, count }) => ({
+          id,
+          level,
+          source,
+          text: said,
+          url,
+          line,
+          count,
+        }));
+      return out({ list });
+    }
+    case "downloads": {
+      const since = Number(args.since) || 0;
+      const list = host
+        .downloads()
+        .filter((d) => d.tabId === tab.id && d.startedAt >= since)
+        .reverse();
+      return out({ list });
+    }
     case "hint":
       return out({ hint: await pageHint(tab.id) });
     default:
@@ -2597,7 +3035,7 @@ export function waitPending(spec: WaitSpec, pageText: string, url: string): stri
  */
 async function pageText(tabId: string): Promise<string> {
   const nodes = await axTree(tabId);
-  const r = await host.cdp<{ result: { value?: unknown } }>(tabId, "Runtime.evaluate", {
+  const r = await cdp<{ result: { value?: unknown } }>(tabId, "Runtime.evaluate", {
     expression: "document.body ? document.body.innerText : ''",
     returnByValue: true,
   });

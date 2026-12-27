@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Agent `script` has `expect`, with the usual checks (`toBeVisible`, `toHaveText`, `toHaveURL`, `toHaveCount`, `toBe`, `.not` and so on), and also `page.on('console' | 'pageerror' | 'request' | 'response')`, `waitForEvent('download')`, `locator.filter({ has, hasNot, hasNotText })`, `.or()`, `.and()`, regular expressions for text, heading levels, and options on every action (`button`, `modifiers`, `clickCount`, `force`).
+- Agents can work inside iframes from another site, such as Stripe's card form: `frameLocator()` and `page.frames()` in a `script`, and refs in `snapshot` when the frame has a form or runs on your machine. In the app the frame's site has to be one agents may use, like any page.
+- Agent `snapshot`: cards and rows with a click handler but no role are listed as `clickable "…" [e12]`. They were plain text the agent had no way to click.
+- Agent `act`: `dblclick` and `rightclick`.
+- Agent `screenshot` returns the picture itself, which saves the agent a turn to read the file.
+- Agent `network id`: the body the page sent.
+- Network panel: request headers and the body that was sent.
+- Tabs show the site's icon.
+- Bookmarks can be imported from the file Chrome, Edge, Firefox and Brave export.
+- Headless finds Brave, and reports downloads.
+
+### Changed
+
+- The agent's tool list, sent with every turn, is 13% shorter.
+- Pages that never go quiet (a clock, polling, ads) no longer hold the agent up: three clicks on a page with a ticking clock take 7 s instead of 42 s.
+- A page that couldn't load says why (connection refused, unknown host) and asks if the dev server is running.
+
+### Fixed
+
+- Sign-in popups work ("Sign in with Google" and the like). They opened as a tab with no link to the page that opened them, so the sign-in never finished. `window.open('')` and `blob:` windows came up blank.
+- Copy as cURL and Copy as fetch copied the response's headers and body as if they had been sent. They now copy the request, cookies included.
+- API client: pasting a cURL command took the word `curl` as the address. It now reads what Chrome copies (bash and cmd), forms, `--json` and `-G`; takes an address without `http://`; says why a request failed; and accepts a dev server's self-signed certificate.
+- Security: tabs are shut out of the app's own window commands by name, and can't open the app's own pages.
+- The address bar, history and agents follow single-page apps when the route changes.
+- F5 in ZYNLEX's own bars reloads the tab. It reloaded the whole app.
+- Closing a tab shows the one next to it, not the last one.
+- A tab an agent opens no longer covers Settings or the command palette.
+- `app.localhost:3000`, `[::1]:3000`, `nas:8080`, `file://` addresses and Windows paths open instead of being searched for. `mailto:` and other app links work.
+- Inspector: the canonical link opens in a tab instead of replacing ZYNLEX itself; the panel refreshes when the page changes; and an open cookie or storage editor can't save to a different row after a refresh.
+- Console: logged objects show what's in them instead of "Object".
+- Bookmarks: renaming by double-click also opened the page twice. There's a rename button now.
+- Agent `script`: date, time, colour and range inputs, styled checkboxes, multiple selects, shadow DOM, punctuation and shortcut keys, and buttons that appear or unlock late behave as in Playwright. `goto` returns the page's real status.
+- Headless: a page that crashes fails the call at once, and the browser stays usable.
+
 ## [0.23.0] - 2026-12-23
 
 ### Added

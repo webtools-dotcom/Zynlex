@@ -7,7 +7,7 @@
  * bookmarks. Clicking a row opens the URL in a new tab.
  */
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Bookmark, Trash2, ExternalLink, FolderPlus, Upload, Download } from "lucide-react";
+import { Bookmark, Trash2, Pencil, FolderPlus, Upload, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useBookmarksStore } from "@/stores/bookmarks";
 import { useWorkspacesStore } from "@/stores/workspaces";
@@ -15,6 +15,7 @@ import { VirtualList } from "@/components/ui/VirtualList";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { useUIStore } from "@/stores/ui";
 import { openTab } from "@/lib/tabActions";
+import { bookmarksFromHtml } from "@/lib/bookmarkHtml";
 
 function getHost(url: string): string {
   try {
@@ -95,13 +96,15 @@ function BookmarksPanel() {
 
   async function doImport(file: File) {
     try {
-      const count = importWorkspace(activeWorkspaceId, JSON.parse(await file.text()));
+      const text = await file.text();
+      const data = text.trimStart().startsWith("<") ? bookmarksFromHtml(text) : JSON.parse(text);
+      const count = importWorkspace(activeWorkspaceId, data);
       pushToast(
         count > 0 ? `Imported ${count} bookmark${count === 1 ? "" : "s"}` : "Nothing to import",
         count > 0 ? "info" : "danger",
       );
     } catch {
-      pushToast("Import failed: not valid bookmark JSON", "danger");
+      pushToast("Import failed: not a bookmarks file", "danger");
     }
   }
 
@@ -138,7 +141,7 @@ function BookmarksPanel() {
           </button>
           <button
             onClick={() => fileInputRef.current?.click()}
-            title="Import bookmarks from JSON"
+            title="Import bookmarks (a Chrome, Edge or Firefox export, or ZYNLEX JSON)"
             aria-label="Import bookmarks"
             className="text-[var(--color-text-disabled)] hover:text-[var(--color-accent)]"
           >
@@ -169,7 +172,7 @@ function BookmarksPanel() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="application/json,.json"
+        accept="application/json,.json,text/html,.html"
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -260,8 +263,7 @@ function BookmarksPanel() {
                   ) : (
                     <button
                       onClick={() => openBookmark(item.url)}
-                      onDoubleClick={() => startRename(item.id, item.title)}
-                      title={`${item.title}\n${item.url}\n\nClick to open · Double-click to rename`}
+                      title={`${item.title}\n${item.url}`}
                       className="flex-1 min-w-0 text-left"
                     >
                       <div className="text-sm text-[var(--color-text-primary)] truncate">
@@ -288,16 +290,16 @@ function BookmarksPanel() {
                     </select>
                   )}
                   <button
-                    onClick={() => openBookmark(item.url)}
-                    title="Open in new tab"
-                    aria-label="Open bookmark in new tab"
+                    onClick={() => startRename(item.id, item.title)}
+                    title="Rename"
+                    aria-label="Rename bookmark"
                     className={cn(
                       "w-6 h-6 flex items-center justify-center rounded",
                       "text-[var(--color-text-disabled)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-border)]",
                       "opacity-0 group-hover:opacity-100 transition-opacity",
                     )}
                   >
-                    <ExternalLink size={12} />
+                    <Pencil size={12} />
                   </button>
                   <button
                     onClick={() => removeBookmark(item.id)}

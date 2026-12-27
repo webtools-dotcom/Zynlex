@@ -15,3 +15,16 @@ describe("renameWorkspace", () => {
     expect(name()).toHaveLength(40);
   });
 });
+
+it("closing the active tab shows the next one, or the last if there is none", () => {
+  const s = useWorkspacesStore.getState();
+  const id = s.createWorkspace("Tabs");
+  const active = () => useWorkspacesStore.getState().workspaces[id].activeTabId;
+  for (const t of ["a", "b", "c", "d"]) s.addTabToWorkspace(id, t);
+  s.setActiveTab(id, "b");
+  s.removeTabFromWorkspace(id, "b");
+  expect(active()).toBe("c");
+  s.setActiveTab(id, "d");
+  s.removeTabFromWorkspace(id, "d");
+  expect(active()).toBe("c");
+});

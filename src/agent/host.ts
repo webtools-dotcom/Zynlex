@@ -75,7 +75,13 @@ export interface Host {
   hardReload(id: string): Promise<void>;
 
   // ── The page ──
-  cdp<T = Record<string, unknown>>(id: string, method: string, params?: object): Promise<T>;
+  /** `session`: a frame's own CDP session, from Target.attachToTarget (see frames.ts). */
+  cdp<T = Record<string, unknown>>(
+    id: string,
+    method: string,
+    params?: object,
+    session?: string,
+  ): Promise<T>;
   /** "METHOD url" of requests still in flight (WebSocket, EventSource, media and ping excluded). */
   pendingRequests(id: string): Promise<string[]>;
   /** A PNG of the view, the whole page (`full`) or `clip` of it; returns its path. */

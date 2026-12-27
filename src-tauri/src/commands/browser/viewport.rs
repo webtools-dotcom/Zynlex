@@ -76,6 +76,8 @@ fn apply_viewport_emulation(webview: &tauri::Webview, spec: &DeviceSpec) {
         // the mismatch. Chromium prefers hints over the UA string, so this
         // has to be overridden too or modern sites still serve desktop.
         if let Some(ua) = &spec.user_agent {
+            // The hints name the same Chrome as the user agent does.
+            let chrome = ua.split("Chrome/").nth(1).and_then(|v| v.split('.').next());
             let platform = if ua.contains("iPhone") || ua.contains("iPad") {
                 "iOS"
             } else if ua.contains("Android") {
@@ -95,8 +97,8 @@ fn apply_viewport_emulation(webview: &tauri::Webview, spec: &DeviceSpec) {
                         "model": "",
                         "mobile": spec.mobile,
                         "brands": [
-                            { "brand": "Chromium", "version": "125" },
-                            { "brand": "Google Chrome", "version": "125" },
+                            { "brand": "Chromium", "version": chrome.unwrap_or("159") },
+                            { "brand": "Google Chrome", "version": chrome.unwrap_or("159") },
                             { "brand": "Not.A/Brand", "version": "24" },
                         ],
                     },
@@ -166,6 +168,7 @@ pub async fn create_viewport(
         builder = builder.additional_browser_args(args);
     }
 
+    let builder = builder.on_navigation(super::may_navigate);
     let spec_for_load = spec.clone();
     let app_for_load = app.clone();
     let builder = builder.on_page_load(move |webview, payload| {

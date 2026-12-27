@@ -115,7 +115,9 @@ Anything that needs data out of a tab — Inspector reads, tab title/favicon, in
 keyboard shortcuts — goes through native WebView2 COM APIs instead
 (`ExecuteScript`, `DocumentTitleChanged`, `AcceleratorKeyPressed`, and
 DevTools-protocol event receivers for the console), always Rust-initiated,
-never page-initiated. `capabilities/default.json` declares no
+never page-initiated. `capabilities/default.json` names the app's own webview (`"webviews": ["main"]`, not
+`"windows"`: tabs are webviews inside that window), tabs can't open the app's origin
+(`may_navigate` in mod.rs), and it declares no
 `remote` scope. This is a deliberate boundary, not a gap — do not add
 `remote.urls` to work around it.
 

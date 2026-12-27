@@ -271,10 +271,11 @@ export function onHoveredUrlChanged(
 
 /** A page asked for a new window (`target=_blank`, `window.open`); `openerTabId` is the tab it came from. */
 export function onNewTabRequested(
-  callback: (url: string, openerTabId: string | null) => void,
+  callback: (url: string, openerTabId: string | null, ownWindow: boolean) => void,
 ): Promise<UnlistenFn> {
-  return listen<{ url: string; tabId?: string }>("browser://open-new-tab", (e) =>
-    callback(e.payload.url, e.payload.tabId ?? null),
+  return listen<{ url: string; tabId?: string; ownWindow?: boolean }>(
+    "browser://open-new-tab",
+    (e) => callback(e.payload.url, e.payload.tabId ?? null, !!e.payload.ownWindow),
   );
 }
 
@@ -494,6 +495,8 @@ interface NetworkEntryPayload {
   referrer: string;
   /** A list, not a map — repeated headers (notably `Set-Cookie`) are the point. */
   headers: [string, string][];
+  requestHeaders?: [string, string][];
+  requestBody?: string;
   /** The body stays in Rust; fetch it with `getNetworkBody`. 0 = no body. */
   bodyId: number;
   /** Body hit the 64 KB capture cap and this is the leading slice. */
@@ -632,11 +635,13 @@ export async function tabCdp<T = Record<string, unknown>>(
   tabId: string,
   method: string,
   params: object = {},
+  session?: string,
 ): Promise<T> {
   const json = await invoke<string>("browser_cdp", {
     tabId,
     method,
     params: JSON.stringify(params),
+    session,
   });
   return JSON.parse(json) as T;
 }

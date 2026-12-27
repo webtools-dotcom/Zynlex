@@ -38,7 +38,19 @@ export const INTERACTIVE = new Set([
   "menuitemcheckbox",
   "menuitemradio",
   "treeitem",
+  "clickable",
 ]);
+/**
+ * Native inputs CDP gives their own roles, as an agent names them. Shown as one
+ * line: their insides (a date's month, day and year spinners) can't be typed into.
+ */
+const NATIVE: Record<string, string> = {
+  Date: "date",
+  DateTime: "datetime",
+  InputTime: "time",
+  ColorWell: "color",
+  DisclosureTriangle: "summary",
+};
 /** Shown for orientation, only when they contain something actionable (headings always). */
 const LANDMARKS = new Set([
   "main",
@@ -112,11 +124,28 @@ export function mergeFrames(main: AXNode[], frames: FrameTrees): AXNode[] {
   return out;
 }
 
+/**
+ * Gives the elements in `clickable` (ref → text) a line and a ref of their own.
+ * A `<div onclick>` has no role, so the tree shows it as plain text, if at all.
+ */
+export function markClickable(nodes: AXNode[], clickable: Map<number, string>): AXNode[] {
+  if (!clickable.size) return nodes;
+  return nodes.map((n) => {
+    const text = n.backendDOMNodeId == null ? undefined : clickable.get(n.backendDOMNodeId);
+    // The text itself is a node with the same words; only the element is marked.
+    if (text == null || INTERACTIVE.has(str(n.role?.value))) return n;
+    return { ...n, ignored: false, role: { value: "clickable" }, name: { value: text } };
+  });
+}
+
 function describe(n: AXNode, role: string, text: string): string {
   const parts = [role];
   if (text) parts.push(`"${clip(text)}"`);
-  if (INTERACTIVE.has(role) && n.backendDOMNodeId != null) parts.push(`[e${n.backendDOMNodeId}]`);
-  if (HAS_VALUE.has(role)) parts.push(`value="${clip(str(n.value?.value))}"`);
+  const native = Object.values(NATIVE).includes(role);
+  if ((native || INTERACTIVE.has(role)) && n.backendDOMNodeId != null)
+    parts.push(`[e${n.backendDOMNodeId}]`);
+  if (HAS_VALUE.has(role) || (native && role !== "summary"))
+    parts.push(`value="${clip(str(n.value?.value))}"`);
   for (const p of n.properties ?? []) {
     const v = p.value.value;
     if (STATES.includes(p.name) && v !== false && v !== "false" && v != null) {
@@ -166,9 +195,10 @@ export function formatSnapshot(
     // ListMarker is a list's bullet or number: pure noise in a diff.
     if (n.ignored || role === "InlineTextBox" || role === "ListMarker") return kids(depth);
 
+    if (NATIVE[role]) return [pad + describe(n, NATIVE[role], name)];
     if (INTERACTIVE.has(role)) {
       // A button's or link's text is its name; walking in would repeat it.
-      const inner = role === "button" || role === "link" ? [] : kids(depth + 1);
+      const inner = role === "button" || role === "link" || role === "clickable" ? [] : kids(depth + 1);
       return [pad + describe(n, role, name), ...inner];
     }
     if (LIVE.has(role)) {

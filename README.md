@@ -135,7 +135,7 @@ The full comparison, with the film and every bug's numbers: [ZYNLEX vs Playwrigh
 | Logged in as you | ✅ | With the extension; otherwise saved state or a login flow |
 | Mocks you can also see and edit in the UI | ✅ | ❌ |
 | Turns a recording into a Playwright test | ✅ | ✅ (codegen) |
-| Any website | ❌ `localhost` and staging you allow | ✅ |
+| Any website | ✅ with `npx zynlex mcp`; the app keeps agents to `localhost` and staging you allow | ✅ |
 | Headless and CI | ✅ `npx zynlex mcp` (Chromium) | ✅ |
 | Firefox, WebKit | ❌ | ✅ |
 | macOS and Linux | ✅ headless (`npx zynlex mcp`); the app is Windows only | ✅ |
@@ -181,7 +181,7 @@ The full comparison, with the film and every bug's numbers: [ZYNLEX vs Playwrigh
 
 ### What it can reach
 
-`localhost`, plus any staging environment you tick **agent** on in **Settings → Environments**. Never production, even if you tick it. Page text, console messages and response bodies are passed to the agent as data, not instructions. The status bar shows when an agent is connected. Every detail is in [docs/agent-interface.md](docs/agent-interface.md).
+In the app: `localhost`, plus any staging environment you tick **agent** on in **Settings → Environments**. Never production, even if you tick it. Page text, console messages and response bodies are passed to the agent as data, not instructions. The status bar shows when an agent is connected. Every detail is in [docs/agent-interface.md](docs/agent-interface.md).
 
 ### On macOS, Linux or in CI: `npx zynlex mcp`
 
@@ -201,7 +201,7 @@ Before agents could use it, ZYNLEX was the browser for `localhost`, and it still
 
 <sub>[Watch the full tour in 1080p](https://webtools-dotcom.github.io/Zynlex/assets/zynlex-tour.mp4) · [Watch the workflows film (73 s)](https://webtools-dotcom.github.io/Zynlex/assets/zynlex-one-key.mp4) · [Website](https://webtools-dotcom.github.io/Zynlex/)</sub>
 
-- **Network log**: per tab, with filters, search and response bodies. No proxy, no certificate.
+- **Network log**: per tab, with filters, search, what was sent and what came back, and copy as cURL or `fetch`. No proxy, no certificate.
 - **Mock responses**: make any API return a 500, an empty list or a slow reply, by URL pattern, or click **Mock this** on a captured request.
 - **Console**: each tab's errors and failed requests, with a count on the tab itself so you notice.
 - **Device viewports**: one device at a time, at its real pixel size.
@@ -258,7 +258,7 @@ So ZYNLEX gave the agent a way in, to the browser I'm already using, with me abl
 ## Limitations
 
 - **The app is Windows only.** Tabs, network capture, mocking and viewports are built on WebView2's Windows APIs. On macOS and Linux, agents get the same tools headless (`npx zynlex mcp`), without the app's window.
-- **Agents reach `localhost` and staging you allow, nothing else.** For other sites, use Playwright.
+- **In the app, agents reach `localhost` and staging you allow, nothing else.** For other sites, use `npx zynlex mcp`, which opens any.
 - **Not signed yet.** Windows shows "Unknown publisher" when installing, and some antivirus software holds back new, unsigned builds. Every release is built in public by GitHub Actions and lists its checksums; signing comes once the project qualifies for free open-source signing ([policy](CODE_SIGNING_POLICY.md)).
 - The benchmark is one machine and one model family, on small apps written for it. The data is there so you can check it.
 - Header rules don't apply to WebSocket handshakes; the network log keeps bodies only for text responses; downloads show no progress percentage.
@@ -272,7 +272,7 @@ No. Keep it for your test suite in CI and for Firefox and WebKit. ZYNLEX is for 
 Any MCP client. **Settings → AI agents** has setup for Claude Code, Codex, Cursor, Antigravity and OpenCode. The benchmark uses Claude Code.
 
 **Can the agent see my other tabs, or my banking site?**
-No. It only sees `localhost` tabs and staging environments you've ticked **agent** on. Production is refused even if ticked.
+No. In the app it only sees `localhost` tabs and staging environments you've ticked **agent** on. Production is refused even if ticked. `npx zynlex mcp` runs its own separate browser, logged in to nothing.
 
 **Will websites work in it?**
 Yes. Tabs render with WebView2, Microsoft's packaging of Chromium, the same engine as Chrome and Edge.

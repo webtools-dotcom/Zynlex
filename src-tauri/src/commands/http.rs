@@ -13,15 +13,42 @@ const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
 
 /// One shared client, built once. `Client::new()` per request meant no connection
 /// pooling and a fresh TLS setup on every send.
-fn client() -> &'static reqwest::Client {
+///
+/// A second one for this machine takes a self-signed certificate, which is what
+/// an https dev server has. It follows no redirect that leaves the machine.
+fn client(local: bool) -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
+    static LOCAL: OnceLock<reqwest::Client> = OnceLock::new();
+    let cell = if local { &LOCAL } else { &CLIENT };
+    cell.get_or_init(|| {
+        let mut builder = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
-            .connect_timeout(CONNECT_TIMEOUT)
+            .connect_timeout(CONNECT_TIMEOUT);
+        if local {
+            builder = builder.danger_accept_invalid_certs(true).redirect(
+                reqwest::redirect::Policy::custom(|attempt| {
+                    if attempt.previous().len() < 10 && is_local(attempt.url()) {
+                        attempt.follow()
+                    } else {
+                        attempt.stop()
+                    }
+                }),
+            );
+        }
+        builder
             .build()
             .expect("reqwest client with rustls should always build")
     })
+}
+
+fn is_local(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// The API Tester panel used to call the main window's `fetch()`, which is
@@ -61,14 +88,24 @@ fn describe(e: &reqwest::Error) -> String {
     if e.is_timeout() {
         format!("Request timed out after {}s", REQUEST_TIMEOUT.as_secs())
     } else {
-        e.to_string()
+        // reqwest's own words are "error sending request"; why is in its sources
+        // (connection refused, unknown host, a bad certificate).
+        let mut why: &dyn std::error::Error = e;
+        while let Some(source) = why.source() {
+            why = source;
+        }
+        match why.to_string() {
+            s if s == e.to_string() => s,
+            s => format!("{e}: {s}"),
+        }
     }
 }
 
 #[tauri::command]
 pub async fn api_fetch(req: ApiFetchRequest) -> Result<ApiFetchResponse, String> {
     let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| e.to_string())?;
-    let mut builder = client().request(method, &req.url);
+    let url: reqwest::Url = req.url.parse().map_err(|e| format!("{}: {e}", req.url))?;
+    let mut builder = client(is_local(&url)).request(method, url);
     for (k, v) in &req.headers {
         builder = builder.header(k, v);
     }
@@ -139,4 +176,29 @@ pub async fn api_fetch(req: ApiFetchRequest) -> Result<ApiFetchResponse, String>
         byte_length,
         duration_ms,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_local;
+
+    #[test]
+    fn only_this_machine_skips_the_certificate_check() {
+        for u in [
+            "https://localhost:3000",
+            "https://127.0.0.1",
+            "https://[::1]:8443",
+            "https://a.localhost",
+        ] {
+            assert!(is_local(&u.parse().unwrap()), "{u}");
+        }
+        for u in [
+            "https://example.com",
+            "https://127.evil.com",
+            "https://localhost.evil.com",
+            "https://192.168.1.4",
+        ] {
+            assert!(!is_local(&u.parse().unwrap()), "{u}");
+        }
+    }
 }

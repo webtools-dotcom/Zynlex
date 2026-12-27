@@ -27,7 +27,7 @@ type RequestMetaMap = HashMap<String, VecDeque<(Instant, String)>>;
 // start time via FIFO pop, instead of two concurrent requests overwriting each
 // other's timing. Entries are popped on response and swept on tab close
 // (browser_close_tab) so cancelled/aborted requests and closed tabs don't leak.
-pub(super) static NETWORK_REQUEST_META: OnceLock<Mutex<RequestMetaMap>> = OnceLock::new();
+static NETWORK_REQUEST_META: OnceLock<Mutex<RequestMetaMap>> = OnceLock::new();
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HeaderRule {
@@ -127,6 +127,68 @@ unsafe fn request_header(
         .GetHeader(&windows::core::HSTRING::from(name), &mut value)
         .ok()?;
     (!value.is_null()).then(|| webview2_com::take_pwstr(value))
+}
+
+/// Every header, in order, repeats included.
+unsafe fn header_list(
+    iter: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2HttpHeadersCollectionIterator,
+) -> Vec<(String, String)> {
+    use windows::core::PWSTR;
+    use windows_core::BOOL;
+    let mut out = Vec::new();
+    let mut more = BOOL(0);
+    let _ = iter.HasCurrentHeader(&mut more);
+    while more.as_bool() {
+        let (mut name, mut value) = (PWSTR::null(), PWSTR::null());
+        if iter.GetCurrentHeader(&mut name, &mut value).is_ok() {
+            // Take both even if one is null, so neither buffer leaks.
+            let both = !name.is_null() && !value.is_null();
+            let pair = (
+                webview2_com::take_pwstr(name),
+                webview2_com::take_pwstr(value),
+            );
+            if both {
+                out.push(pair);
+            }
+        }
+        if iter.MoveNext(&mut more).is_err() {
+            break;
+        }
+    }
+    out
+}
+
+/// Longest request body kept (bytes). It travels with the entry, unlike a
+/// response's: requests that have one are few and small.
+const REQUEST_BODY_MAX: usize = 16 * 1024;
+
+/// What the page sent, or "" for nothing or something that isn't text.
+unsafe fn request_text(
+    request: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequest,
+) -> String {
+    let Ok(stream) = request.Content() else {
+        return String::new();
+    };
+    let mut bytes = vec![0u8; REQUEST_BODY_MAX];
+    let mut len = 0;
+    while len < bytes.len() {
+        let mut n: u32 = 0;
+        let rest = &mut bytes[len..];
+        let hr = stream.Read(rest.as_mut_ptr().cast(), rest.len() as u32, Some(&mut n));
+        if hr.is_err() || n == 0 {
+            break;
+        }
+        len += n as usize;
+    }
+    bytes.truncate(len);
+    match String::from_utf8(bytes) {
+        Ok(s) => s,
+        // Cut in the middle of a character at the cap, or binary.
+        Err(e) if e.utf8_error().error_len().is_none() => {
+            String::from_utf8_lossy(&e.as_bytes()[..e.utf8_error().valid_up_to()]).into_owned()
+        }
+        Err(_) => String::new(),
+    }
 }
 
 /// `ICoreWebView2Deferral` is a COM pointer and not `Send`, but completing it
@@ -565,9 +627,7 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
             use webview2_com::WebResourceResponseReceivedEventHandler;
             use webview2_com::WebResourceResponseViewGetContentCompletedHandler;
             use windows::core::HSTRING;
-            use windows::core::PWSTR;
             use windows_core::Interface;
-            use windows_core::BOOL;
 
             // The plain filter misses requests made inside cross-site iframes,
             // where most ads are; it's for a runtime too old for the other.
@@ -766,36 +826,18 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
 
                     // A list, not a map: repeated headers are the point. Set-Cookie
                     // arrives once per cookie and a map showed only the last one.
-                    let mut headers: Vec<(String, String)> = Vec::new();
-                    if let Ok(headers_obj) = response.Headers() {
-                        if let Ok(iter) = headers_obj.GetIterator() {
-                            let mut has_current = BOOL(0);
-                            loop {
-                                if iter.HasCurrentHeader(&mut has_current).is_err()
-                                    || has_current == BOOL(0)
-                                {
-                                    break;
-                                }
-                                let mut name = PWSTR::null();
-                                let mut value = PWSTR::null();
-                                if iter.GetCurrentHeader(&mut name, &mut value).is_ok() {
-                                    // Take both even if one is null, so neither buffer leaks.
-                                    let (has_name, has_value) = (!name.is_null(), !value.is_null());
-                                    let (n, v) = (
-                                        webview2_com::take_pwstr(name),
-                                        webview2_com::take_pwstr(value),
-                                    );
-                                    if has_name && has_value {
-                                        headers.push((n, v));
-                                    }
-                                }
-                                let mut has_next = BOOL(0);
-                                if iter.MoveNext(&mut has_next).is_err() || has_next == BOOL(0) {
-                                    break;
-                                }
-                            }
-                        }
-                    }
+                    let headers = response
+                        .Headers()
+                        .and_then(|h| h.GetIterator())
+                        .map(|i| header_list(&i))
+                        .unwrap_or_default();
+                    // As sent: the network stack's own (Cookie, User-Agent) included.
+                    let request_headers = request
+                        .Headers()
+                        .and_then(|h| h.GetIterator())
+                        .map(|i| header_list(&i))
+                        .unwrap_or_default();
+                    let request_body = request_text(&request);
 
                     // Already logged by try_mock and try_block.
                     if headers.iter().any(|(k, _)| {
@@ -856,6 +898,8 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
                                 "contentLength": content_length,
                                 "referrer": referrer,
                                 "headers": headers,
+                                "requestHeaders": request_headers,
+                                "requestBody": request_body,
                                 "bodyId": keep_body(&tab_id_body, body),
                                 "bodyTruncated": body_truncated,
                             }),
@@ -1067,6 +1111,16 @@ pub fn sync_network_domain(wv: &tauri::Webview, url: &str) {
             r#"{"maxTotalBufferSize":0,"maxResourceBufferSize":0}"#,
         );
     });
+}
+
+/// Drops what `tab_id` was still waiting for: its page is gone (a new document,
+/// or a closed tab), so those requests were cancelled and never answer. Kept,
+/// they held the next page's settling for up to 8 s.
+pub(super) fn forget_pending(tab_id: &str) {
+    if let Some(Ok(mut map)) = NETWORK_REQUEST_META.get().map(|m| m.lock()) {
+        let prefix = format!("{tab_id}:");
+        map.retain(|k, _| !k.starts_with(&prefix));
+    }
 }
 
 /// URLs `tab_id` requested that have no response yet, for the agent's settle

@@ -9,6 +9,10 @@
 const __logs = [];
 const __notes = [];
 const __handlers = [];
+// page.on() for what the page reports: handlers by event, and what they've had already.
+const __listeners = {};
+const __heard = {};
+const __began = Date.now();
 // Whether the script touched a page: only then does the reply end with its errors.
 let __used = false;
 // What the script did to the page, and the newest write before its first page
@@ -76,7 +80,61 @@ const __op = (op, args) => {
   }
   if (r.note) __notes.push(r.note);
   if (r.flags) __notes.push(r.flags);
+  __pump();
   return r;
+};
+const __CONSOLE_EVENTS = ["console", "pageerror"];
+const __NETWORK_EVENTS = ["request", "response", "requestfinished"];
+/** A read for the runtime itself: unlike __op, it doesn't apply a pending viewport or setup to the tab. */
+const __peek = (op, args) => JSON.parse(__call("page", __withTab(Object.assign({}, args, { op }))));
+const __hears = (events) => events.some((e) => (__listeners[e] ?? []).length);
+let __pumping = false;
+/** Hands page.on() handlers what the page logged and answered since the last call. `skip`: only mark it as heard. */
+const __pump = (skip) => {
+  if (__pumping) return;
+  __pumping = true;
+  const emit = (event, value) => {
+    if (!skip) for (const fn of (__listeners[event] ?? []).slice()) fn(value);
+  };
+  try {
+    if (__hears(__CONSOLE_EVENTS)) {
+      for (const e of __peek("console").list) {
+        const before = __heard[e.id] ?? 0;
+        __heard[e.id] = e.count;
+        for (let i = before; i < e.count; i++) {
+          if (e.source === "exception") {
+            const [head, ...stack] = e.text.split("\n");
+            const err = new Error(head.replace(/^(Uncaught )?\w*Error: /, ""));
+            err.name = /^(?:Uncaught )?(\w*Error): /.exec(head)?.[1] ?? "Error";
+            Object.defineProperty(err, "stack", { value: [head, ...stack].join("\n") });
+            emit("pageerror", err);
+          } else {
+            emit("console", {
+              type: () => e.level,
+              text: () => e.text,
+              location: () => ({ url: e.url, lineNumber: (e.line ?? 1) - 1, columnNumber: 0 }),
+              args: () => [],
+            });
+          }
+        }
+      }
+    }
+    if (__hears(__NETWORK_EVENTS)) {
+      const r = __peek("responses", { since: __heard.net ?? 0 });
+      __heard.net = r.last;
+      for (const e of r.list) {
+        const res = __response(e);
+        emit("request", res.request());
+        emit("response", res);
+        emit("requestfinished", res.request());
+      }
+    }
+  } catch (e) {
+    // No tab yet, or the page is between documents: the next call reads it.
+    if (!/No tab|Lost the browser|loaded/.test(e.message)) throw e;
+  } finally {
+    __pumping = false;
+  }
 };
 const __show = (v) => {
   if (typeof v === "string") return v;
@@ -87,10 +145,34 @@ const __show = (v) => {
   }
 };
 const __q = (s) => JSON.stringify(s);
-// ponytail: a RegExp becomes a case-insensitive substring of its source; the
-// engine has no regex matching. Covers /Save/i, not /^Save$|^Submit$/.
-const __text = (t, exact) =>
-  t instanceof RegExp ? t.source.replace(/^\^|\$$/g, "") : exact ? __q(String(t)) : String(t);
+const __text = (t, exact) => (t instanceof RegExp ? `/${t.source}/${t.flags}` : exact ? __q(String(t)) : String(t));
+/** A selector inside a selector, as one part: its own ">>" mustn't split the outer one. */
+const __nested = (loc) => {
+  const sel = loc._nth == null ? loc._sel : `${loc._sel} >> nth=${loc._nth}`;
+  return __q(sel).replace(/>/g, "\\u003e");
+};
+/** ` >> has-text=…` and the like, for filter() and locator(sel, options). */
+const __filters = (o = {}) =>
+  (o.hasText != null ? ` >> has-text=${__text(o.hasText)}` : "") +
+  (o.hasNotText != null ? ` >> has-not-text=${__text(o.hasNotText)}` : "") +
+  (o.has ? ` >> has=${__nested(o.has)}` : "") +
+  (o.hasNot ? ` >> has-not=${__nested(o.hasNot)}` : "") +
+  (o.visible === true ? " >> visible" : "");
+/**
+ * A URL pattern as a test: `**` any characters, `*` any but "/", {a,b} either.
+ * Without a wildcard, any URL that contains it.
+ */
+const __urlMatch = (want) => {
+  if (want instanceof RegExp) return (u) => want.test(u);
+  const s = String(want);
+  if (!/[*{]/.test(s)) return (u) => u.includes(s);
+  const re = s
+    .replace(/[.+^$()|[\]\\?]/g, "\\$&")
+    .replace(/\{([^}]*)\}/g, (_, list) => `(?:${list.split(",").join("|")})`)
+    .replace(/\*\*\/?|\*/g, (m) => (m === "*" ? "[^/]*" : ".*"));
+  const test = new RegExp(re);
+  return (u) => test.test(u);
+};
 
 /** Answers dialogs an action opened: page.on("dialog") handlers, else dismiss (Playwright's default). */
 async function __dialogs(r) {
@@ -123,7 +205,7 @@ async function __dialogs(r) {
   }
 }
 
-const __VERBS = { click: "clicked", hover: "hovered", type: "filled", insert: "typed into", select: "selected in" };
+const __VERBS = { click: "clicked", dblclick: "double-clicked", rightclick: "right-clicked", hover: "hovered", type: "filled", insert: "typed into", select: "selected in" };
 /** A locator as a failure reply names it: the selector's last 40 characters, and its index. */
 const __target = (loc) => {
   const s = loc._sel.length > 40 ? `…${loc._sel.slice(-39)}` : loc._sel;
@@ -139,9 +221,14 @@ const __actLabel = (action, loc, text) =>
         ? `${__VERBS[action] ?? action} ${__target(loc)}`
         : "typed text";
 
-async function __act(action, loc, text, delay) {
-  const r = __op("act", { action, selector: loc ? loc._sel : null, nth: loc ? loc._nth : null, text, delay });
-  __did(__actLabel(action, loc, text));
+async function __act(action, loc, text, o = {}) {
+  const { delay, timeout, button, clickCount, modifiers, force, values } = o;
+  const r = __op("act", {
+    action, selector: loc ? loc._sel : null, nth: loc ? loc._nth : null, text,
+    delay, timeout, button, clickCount, modifiers, force, values,
+  });
+  const how = action !== "click" ? action : button === "right" ? "rightclick" : clickCount === 2 ? "dblclick" : action;
+  __did(__actLabel(how, loc, text));
   await __dialogs(r);
 }
 
@@ -192,9 +279,7 @@ function __response(e) {
 const __urlTest = (want) =>
   typeof want === "function"
     ? want
-    : want instanceof RegExp
-      ? (r) => want.test(r.url())
-      : (r) => r.url().includes(String(want).replace(/\*\*/g, ""));
+    : ((test) => (r) => test(r.url()))(__urlMatch(want));
 
 /**
  * waitForResponse/waitForRequest: the first finished request after the call
@@ -226,8 +311,14 @@ class Locator {
     const base = this._nth == null ? this._sel : `${this._sel} >> nth=${this._nth}`;
     return new Locator(`${base} >> ${sel instanceof Locator ? sel._sel : sel}`);
   }
-  locator(sel) {
-    return this._sub(sel);
+  locator(sel, o) {
+    return this._sub(`${sel instanceof Locator ? sel._sel : sel}${__filters(o)}`);
+  }
+  or(other) {
+    return new Locator(`${this._nth == null ? this._sel : `${this._sel} >> nth=${this._nth}`} >> or=${__nested(other)}`);
+  }
+  and(other) {
+    return new Locator(`${this._nth == null ? this._sel : `${this._sel} >> nth=${this._nth}`} >> and=${__nested(other)}`);
   }
   contentFrame() {
     const base = this._nth == null ? this._sel : `${this._sel} >> nth=${this._nth}`;
@@ -258,9 +349,8 @@ class Locator {
     return this._sub(__attr("alt", t, o.exact));
   }
   filter(o = {}) {
-    let sel = this._nth == null ? this._sel : `${this._sel} >> nth=${this._nth}`;
-    if (o.hasText != null) sel += ` >> has-text=${__text(o.hasText)}`;
-    return new Locator(sel);
+    const sel = this._nth == null ? this._sel : `${this._sel} >> nth=${this._nth}`;
+    return new Locator(sel + __filters(o));
   }
   first() {
     return new Locator(this._sel, 0);
@@ -271,49 +361,53 @@ class Locator {
   nth(i) {
     return new Locator(this._sel, i);
   }
-  async click(o = {}) {
-    await __act("click", this);
-    if (o.clickCount === 2) await __act("click", this);
+  async click(o) {
+    await __act("click", this, undefined, o);
   }
-  async dblclick() {
-    await __act("click", this);
-    await __act("click", this);
+  async dblclick(o) {
+    await __act("click", this, undefined, Object.assign({}, o, { clickCount: 2 }));
   }
-  async tap() {
-    await __act("click", this);
+  async tap(o) {
+    await __act("click", this, undefined, o);
   }
-  async hover() {
-    await __act("hover", this);
+  async hover(o) {
+    await __act("hover", this, undefined, o);
   }
-  async fill(v) {
-    await __act("type", this, String(v));
+  async fill(v, o) {
+    await __act("type", this, String(v), o);
   }
-  async clear() {
-    await __act("type", this, "");
+  async clear(o) {
+    await __act("type", this, "", o);
   }
-  async type(v, o = {}) {
-    await __act("insert", this, String(v), o.delay);
+  async type(v, o) {
+    await __act("insert", this, String(v), o);
   }
-  async pressSequentially(v, o = {}) {
-    await __act("insert", this, String(v), o.delay);
+  async pressSequentially(v, o) {
+    await __act("insert", this, String(v), o);
   }
-  async press(key) {
-    await __act("press", this, key);
+  async press(key, o) {
+    await __act("press", this, key, o);
   }
-  async check() {
-    if (!(await this.isChecked())) await __act("click", this);
+  async check(o) {
+    await this.setChecked(true, o);
   }
-  async uncheck() {
-    if (await this.isChecked()) await __act("click", this);
+  async uncheck(o) {
+    await this.setChecked(false, o);
   }
-  async setChecked(v) {
-    if ((await this.isChecked()) !== !!v) await __act("click", this);
+  async setChecked(v, o) {
+    if ((await this.isChecked()) === !!v) return;
+    await __act("click", this, undefined, o);
+    // The click can redraw the element away; only one that's there and wrong is a failure.
+    if (this._count() && (await this.isChecked()) !== !!v) {
+      throw new Error(`Clicked ${__target(this)}, but it's still ${v ? "not checked" : "checked"}.`);
+    }
   }
-  async selectOption(v) {
-    const one = Array.isArray(v) ? v[0] : v;
-    const val = one && typeof one === "object" ? (one.label ?? one.value) : one;
-    await __act("select", this, String(val));
-    return [String(val)];
+  async selectOption(v, o) {
+    const values = (Array.isArray(v) ? v : [v]).map((x) =>
+      String(x && typeof x === "object" ? (x.label ?? x.value) : x),
+    );
+    await __act("select", this, values[0], Object.assign({}, o, { values }));
+    return values;
   }
   async setInputFiles(files) {
     const list = Array.isArray(files) ? files : [files];
@@ -418,9 +512,13 @@ class Locator {
 const __VISIBLE =
   "(el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }";
 const __attr = (name, t, exact) =>
-  exact ? `[${name}=${__q(String(t))}]` : `[${name}*=${__q(__text(t))} i]`;
-const __byRole = (role, o) =>
-  o.name == null ? `role=${role}` : `role=${role}[name=${__text(o.name, o.exact)}]`;
+  t instanceof RegExp ? `attr=${name}:${__text(t)}` : exact ? `[${name}=${__q(String(t))}]` : `[${name}*=${__q(__text(t))} i]`;
+const __byRole = (role, o) => {
+  // Refused, not ignored: a dropped condition matches the wrong element.
+  const extra = Object.keys(o).filter((k) => !["name", "exact", "level", "includeHidden"].includes(k) && o[k] !== undefined);
+  if (extra.length) throw new Error(`getByRole here takes name, exact and level, not ${extra.join(", ")}: use a CSS selector like [aria-${extra[0]}=true].`);
+  return `role=${role}${o.level == null ? "" : `[level=${o.level}]`}${o.name == null ? "" : `[name=${__text(o.name, o.exact)}]`}`;
+};
 const __loc = (sel) => (sel instanceof Locator ? sel : new Locator(sel));
 
 async function __poll(test, timeout, what) {
@@ -437,7 +535,7 @@ const __fnExpr = (fn, arg) =>
 
 /**
  * The selector methods of a page or a frame: `prefix` scopes every selector
- * ("" for the page, "<iframe selector> >> frame >> " inside a same-origin frame).
+ * ("" for the page, "<iframe selector> >> frame >> " inside a frame).
  */
 function __scope(prefix) {
   const L = (sel) => (sel instanceof Locator ? sel : new Locator(prefix + sel));
@@ -454,7 +552,7 @@ function __scope(prefix) {
     async $$(sel) {
       return L(sel).all();
     },
-    locator: (sel) => L(sel),
+    locator: (sel, o) => (o ? new Locator(L(sel)._sel + __filters(o)) : L(sel)),
     frameLocator: (sel) => __frame(`${prefix}${sel} >> frame >> `),
     getByRole: (role, o = {}) => L(__byRole(role, o)),
     getByText: (t, o = {}) => L(`text=${__text(t, o.exact)}`),
@@ -464,15 +562,16 @@ function __scope(prefix) {
     getByTitle: (t, o = {}) => L(__attr("title", t, o.exact)),
     getByAltText: (t, o = {}) => L(__attr("alt", t, o.exact)),
     click: (sel, o) => L(sel).click(o),
-    dblclick: (sel) => L(sel).dblclick(),
-    tap: (sel) => L(sel).tap(),
-    hover: (sel) => L(sel).hover(),
-    fill: (sel, v) => L(sel).fill(v),
+    dblclick: (sel, o) => L(sel).dblclick(o),
+    tap: (sel, o) => L(sel).tap(o),
+    hover: (sel, o) => L(sel).hover(o),
+    fill: (sel, v, o) => L(sel).fill(v, o),
     type: (sel, v, o) => L(sel).type(v, o),
-    press: (sel, key) => L(sel).press(key),
-    check: (sel) => L(sel).check(),
-    uncheck: (sel) => L(sel).uncheck(),
-    selectOption: (sel, v) => L(sel).selectOption(v),
+    press: (sel, key, o) => L(sel).press(key, o),
+    check: (sel, o) => L(sel).check(o),
+    uncheck: (sel, o) => L(sel).uncheck(o),
+    setChecked: (sel, v, o) => L(sel).setChecked(v, o),
+    selectOption: (sel, v, o) => L(sel).selectOption(v, o),
     setInputFiles: (sel, f) => L(sel).setInputFiles(f),
     dragAndDrop: (from, to) => L(from).dragTo(L(to)),
     focus: (sel) => L(sel).focus(),
@@ -493,18 +592,21 @@ function __scope(prefix) {
   };
 }
 
-/** A same-origin iframe: frameLocator(), locator.contentFrame() and page.frames() entries. */
+/** An iframe: frameLocator(), locator.contentFrame() and page.frames() entries. */
 function __frame(prefix, info = {}) {
   const frame = __scope(prefix);
   // The iframe element itself: the prefix without its trailing " >> frame >> ".
   const el = prefix.slice(0, -" >> frame >> ".length);
   const inFrame = (body) =>
     __op("eval", {
-      expression: `(() => { const f = __zq(${__q(el)})[0]; if (!f || !f.contentWindow) throw new Error("No frame matches " + ${__q(el)}); return f.contentWindow.eval(${__q(body)}); })()`,
+      expression: `(() => { const d = __zq(${__q(`${el} >> frame`)})[0]; if (!d) throw new Error("No frame matches " + ${__q(el)}); return d.defaultView.eval(${__q(body)}); })()`,
     }).value;
   return Object.assign(frame, {
     url: () => info.url ?? inFrame("location.href"),
     name: () => info.name ?? "",
+    first: () => frame.nth(0),
+    last: () => frame.nth(-1),
+    nth: (i) => __frame(`${el} >> nth=${i} >> frame >> `),
     async evaluate(fn, arg) {
       return inFrame(__fnExpr(fn, arg));
     },
@@ -554,6 +656,16 @@ async function __mouse(kind, args) {
   await __dialogs(r);
 }
 
+/** Before the first goto there may be a page open already: what it logged so far isn't news. */
+const __fresh = () => {
+  try {
+    __peek("state");
+  } catch {
+    return;
+  }
+  __pump(true);
+};
+
 const page = Object.assign(__scope(""), {
   async goto(url) {
     __setupDirty = false;
@@ -562,7 +674,9 @@ const page = Object.assign(__scope(""), {
     __went = true;
     __applySize();
     await __dialogs(r);
-    return { ok: () => true, status: () => 200, url: () => r.url };
+    // No status recorded: a page from a cache or a service worker.
+    const status = r.status ?? 200;
+    return { ok: () => status < 400, status: () => status, url: () => r.url };
   },
   async reload() {
     const r = __op("reload");
@@ -587,11 +701,11 @@ const page = Object.assign(__scope(""), {
   async evaluate(fn, arg) {
     return __op("eval", { expression: __fnExpr(fn, arg) }).value;
   },
-  /** The page, then each same-origin iframe (cross-origin ones are skipped). */
+  /** The page, then each iframe. */
   frames() {
     const list = __op("eval", {
       expression:
-        "[...document.querySelectorAll('iframe')].map((f) => { try { return f.contentDocument ? { url: f.contentWindow.location.href, name: f.name } : null; } catch { return null; } })",
+        "[...document.querySelectorAll('iframe')].map((f) => ({ url: f.contentDocument ? f.contentWindow.location.href : f.src, name: f.name }))",
     }).value;
     const frames = [];
     list.forEach((f, i) => {
@@ -607,12 +721,7 @@ const page = Object.assign(__scope(""), {
     await __dialogs(__op("settle"));
   },
   async waitForURL(want, o = {}) {
-    const test =
-      want instanceof RegExp
-        ? (u) => want.test(u)
-        : typeof want === "function"
-          ? (u) => want(new URL(u))
-          : (u) => u.includes(String(want).replace(/\*\*/g, ""));
+    const test = typeof want === "function" ? (u) => want(new URL(u)) : __urlMatch(want);
     await __poll(() => test(page.url()), o.timeout, `the URL to match ${String(want)}`);
   },
   waitForResponse(want, o) {
@@ -660,7 +769,16 @@ const page = Object.assign(__scope(""), {
     if (event === "dialog") {
       throw new Error("waitForEvent('dialog') isn't supported: use page.once('dialog', d => d.accept()) before the action.");
     }
-    throw new Error(`waitForEvent('${event}') isn't supported in script. For a popup or a download, read the link's href and page.goto it, or check the request with waitForResponse.`);
+    if (event === "download") {
+      // Started before the action next to it in Promise.all, like waitForResponse.
+      const since = Date.now();
+      return Promise.resolve().then(() => {
+        const done = () => __op("downloads", { since }).list.find((d) => d.status !== "active");
+        const d = __poll(done, opts.timeout ?? 30000, "a download");
+        return d.then((x) => ({ suggestedFilename: () => x.filename, url: () => x.url, path: async () => x.path, failure: async () => (x.status === "failed" ? "failed" : null) }));
+      });
+    }
+    throw new Error(`waitForEvent('${event}') isn't supported in script. For a popup, read the link's href and page.goto it.`);
   },
   /**
    * Becomes a mock rule (the same as the mock tool's, shown in the developer's
@@ -768,18 +886,33 @@ const page = Object.assign(__scope(""), {
   },
   keyboard: {
     press: (key) => __act("press", null, key),
-    type: (text, o = {}) => __act("insert", null, String(text), o.delay),
+    type: (text, o) => __act("insert", null, String(text), o),
     insertText: (text) => __act("insert", null, String(text)),
   },
   on(event, fn) {
     if (event === "dialog") __handlers.push({ fn, once: false });
+    else if (__CONSOLE_EVENTS.includes(event) || __NETWORK_EVENTS.includes(event)) {
+      const first = !__hears(__CONSOLE_EVENTS.includes(event) ? __CONSOLE_EVENTS : __NETWORK_EVENTS);
+      (__listeners[event] ??= []).push(fn);
+      // Only what comes after this line, as in Playwright.
+      if (first && __went) __pump(true);
+      else if (first) __fresh();
+    } else __notes.push(`page.on("${event}") isn't supported in script: its handler never ran.`);
     return page;
   },
   once(event, fn) {
     if (event === "dialog") __handlers.push({ fn, once: true });
+    else {
+      const run = (v) => {
+        page.off(event, run);
+        return fn(v);
+      };
+      page.on(event, run);
+    }
     return page;
   },
   off(event, fn) {
+    if (__listeners[event]) __listeners[event] = __listeners[event].filter((f) => f !== fn);
     const i = __handlers.findIndex((h) => h.fn === fn);
     if (i >= 0) __handlers.splice(i, 1);
     return page;
@@ -792,8 +925,10 @@ const page = Object.assign(__scope(""), {
   },
   removeAllListeners(event) {
     if (event === undefined || event === "dialog") __handlers.length = 0;
+    for (const e of Object.keys(__listeners)) if (event === undefined || e === event) __listeners[e] = [];
     return page;
   },
+  isClosed: () => false,
   async screenshot(o = {}) {
     return __call("screenshot", __withTab({ full: !!o.fullPage }));
   },
@@ -823,6 +958,138 @@ globalThis.setTimeout = (fn, ms) => {
   return 0;
 };
 globalThis.clearTimeout = () => {};
+
+/**
+ * The everyday `expect` of Playwright and Jest, which agents write out of habit.
+ * A locator's or the page's checks wait up to 5 s; a plain value's don't.
+ */
+globalThis.expect = (target) => {
+  const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+  const fits = (got, want, part) =>
+    want instanceof RegExp ? want.test(got) : part ? flat(got).includes(flat(want)) : flat(got) === flat(want);
+  const texts = async (want, part) => {
+    if (!Array.isArray(want)) return [fits(await target.textContent(), want, part), flat(await target.textContent())];
+    const got = (await target.allTextContents()).map(flat);
+    return [got.length === want.length && want.every((w, i) => fits(got[i], w, part)), got];
+  };
+  const attr = async (name, want) => {
+    const got = await target.getAttribute(name);
+    return [want === undefined ? got != null : got != null && fits(got, want), got];
+  };
+  const is = async (read) => [await target[read](), ""];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const waits = target instanceof Locator || target === page;
+  const checks = target === page
+    ? {
+        toHaveURL: async (want) => [__urlMatch(want instanceof RegExp || /^[a-z]+:|\*/i.test(want) ? want : `**${want}`)(page.url()), page.url()],
+        toHaveTitle: async (want) => [fits(await page.title(), want), await page.title()],
+      }
+    : target instanceof Locator
+      ? {
+          toBeVisible: () => is("isVisible"),
+          toBeHidden: () => is("isHidden"),
+          toBeEnabled: () => is("isEnabled"),
+          toBeDisabled: () => is("isDisabled"),
+          toBeChecked: () => is("isChecked"),
+          toBeAttached: async () => [target._count() > 0, ""],
+          toBeFocused: async () => [await target.evaluate((el) => el.ownerDocument.activeElement === el), ""],
+          toHaveCount: async (n) => [target._count() === n, target._count()],
+          toHaveText: (want) => texts(want, false),
+          toContainText: (want) => texts(want, true),
+          toHaveValue: async (want) => [fits(await target.inputValue(), want), await target.inputValue()],
+          toHaveAttribute: attr,
+          toHaveClass: (want) => attr("class", want),
+          toContainClass: async (want) => [` ${flat(await target.getAttribute("class"))} `.includes(` ${want} `), await target.getAttribute("class")],
+        }
+      : {
+          toBe: (v) => Object.is(target, v),
+          toEqual: (v) => same(target, v),
+          toStrictEqual: (v) => same(target, v),
+          toContain: (v) => target.includes(v),
+          toMatch: (v) => (v instanceof RegExp ? v.test(target) : target.includes(v)),
+          toHaveLength: (n) => target.length === n,
+          toBeTruthy: () => !!target,
+          toBeFalsy: () => !target,
+          toBeNull: () => target === null,
+          toBeUndefined: () => target === undefined,
+          toBeDefined: () => target !== undefined,
+          toBeGreaterThan: (n) => target > n,
+          toBeGreaterThanOrEqual: (n) => target >= n,
+          toBeLessThan: (n) => target < n,
+          toBeLessThanOrEqual: (n) => target <= n,
+          toBeOK: () => target.ok(),
+        };
+  // These hold, or don't, for an element that isn't there; every other check needs one.
+  const absentOk = ["toBeVisible", "toBeHidden", "toBeAttached", "toHaveCount"];
+  const what = waits ? (target === page ? "the page" : __target(target)) : __short(target);
+  const matchers = (not) =>
+    Object.fromEntries(
+      Object.entries(checks).map(([name, check]) => {
+        const fail = (args, got) =>
+          new Error(`expect(${what})${not ? ".not" : ""}.${name}(${args.map(__short).join(", ")}) failed${got === "" ? "" : `; got ${__short(got)}`}.`);
+        if (!waits) {
+          return [name, (...args) => {
+            if (check(...args) === not) throw fail(args, "");
+          }];
+        }
+        return [name, async (...args) => {
+          const until = Date.now() + ((args.length && args[args.length - 1]?.timeout) || 5000);
+          for (;;) {
+            const there = target === page || absentOk.includes(name) || target._count() > 0;
+            const [ok, got] = there ? await check(...args) : [not, "no such element"];
+            if (ok !== not) return;
+            if (Date.now() > until) throw fail(args, got);
+            __sleep(100);
+          }
+        }];
+      }),
+    );
+  return Object.assign(matchers(false), { not: matchers(true) });
+};
+const __short = (v) => {
+  const s = v instanceof RegExp ? String(v) : (JSON.stringify(v) ?? String(v));
+  return s.length > 200 ? `${s.slice(0, 200)}…` : s;
+};
+
+/** QuickJS has no URL. Enough of it to read a page's or a response's address. */
+globalThis.URL ??= class URL {
+  constructor(url, base) {
+    let s = String(url);
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) {
+      if (base === undefined) throw new TypeError(`Invalid URL: ${s}`);
+      const b = new URL(base);
+      s = s.startsWith("/") ? b.origin + s : /^[?#]/.test(s) ? b.origin + b.pathname + s : b.origin + b.pathname.replace(/[^/]*$/, "") + s;
+    }
+    const m = /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(s);
+    this.protocol = m[1];
+    this.host = (m[2] ?? "").replace(/^.*@/, "");
+    this.hostname = this.host.replace(/:\d+$/, "");
+    this.port = /:(\d+)$/.exec(this.host)?.[1] ?? "";
+    this.origin = m[2] == null ? "null" : `${this.protocol}//${this.host}`;
+    this.pathname = m[3] || (m[2] == null ? "" : "/");
+    this.search = m[4] === "?" ? "" : (m[4] ?? "");
+    this.hash = m[5] === "#" ? "" : (m[5] ?? "");
+    this.href = (m[2] == null ? this.protocol : this.origin) + this.pathname + this.search + this.hash;
+    const plain = (v) => decodeURIComponent(v.replace(/\+/g, " "));
+    const pairs = this.search.slice(1).split("&").filter(Boolean).map((p) => {
+      const [k, ...v] = p.split("=");
+      return [plain(k), plain(v.join("="))];
+    });
+    this.searchParams = {
+      get: (k) => pairs.find((p) => p[0] === k)?.[1] ?? null,
+      getAll: (k) => pairs.filter((p) => p[0] === k).map((p) => p[1]),
+      has: (k) => pairs.some((p) => p[0] === k),
+      entries: () => pairs[Symbol.iterator](),
+      [Symbol.iterator]: () => pairs[Symbol.iterator](),
+    };
+  }
+  toString() {
+    return this.href;
+  }
+  toJSON() {
+    return this.href;
+  }
+};
 
 /** zynlex.<tool>(args): any other ZYNLEX tool, returning its reply text. */
 const zynlex = new Proxy(
@@ -854,7 +1121,7 @@ function __report(err, value) {
   out.push(...__notes);
   if (__used) {
     try {
-      const lines = __op("problems").lines;
+      const lines = __op("problems", { since: __began }).lines;
       out.push(...(lines.length ? lines : ["No new errors or failed requests."]));
     } catch (e) {
       out.push(`(Couldn't read the page's errors: ${e.message})`);

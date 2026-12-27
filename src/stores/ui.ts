@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { immer } from "zustand/middleware/immer";
 import { useWorkspacesStore } from "@/stores/workspaces";
 import { getActiveTabId, getActiveWorkspaceId, useActiveTabId } from "@/hooks/useActiveScope";
+import { DEVICE_PRESETS } from "@/agent/devices";
 import type { PanelId } from "@/types";
 
 type ToastKind = "success" | "info" | "danger";
@@ -223,10 +224,13 @@ export const useUIStore = create<UIStore>()(
         );
       }),
 
-    enterViewportMode: () =>
+    enterViewportMode: () => {
+      // The first time there's no device yet: start on a phone, not an empty screen.
+      if (!get().viewports.length) get().addViewport(DEVICE_PRESETS.mobile[0]);
       set((s) => {
         s.viewportTabId = getActiveTabId();
-      }),
+      });
+    },
     // Keeps the configured devices — leaving viewport mode used to wipe the
     // whole list, so an accidental toggle threw away your setup and you had to
     // re-add every preset. The native webviews are still torn down (and rebuilt

@@ -16,6 +16,26 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 // CDP lines are 0-based; editors and stack traces show 1-based.
 const line1 = (v: unknown) => (typeof v === "number" ? v + 1 : null);
 
+/** `{id: 1, name: "Ann"}` for a logged object, whose description is only "Object". As `preview_text` in console.rs. */
+function previewText(a: Json): string {
+  const p = a.preview as Json | undefined;
+  const array = a.subtype === "array";
+  if (p?.type !== "object" || (a.subtype != null && !array)) return "";
+  const parts = ((p.properties as Json[] | undefined) ?? []).map((x) => {
+    const v =
+      x.type === "string"
+        ? `"${str(x.value)}"`
+        : x.type === "function"
+          ? "function"
+          : str(x.value);
+    return array ? v : `${str(x.name)}: ${v}`;
+  });
+  if (p.overflow) parts.push("…");
+  if (array) return `[${parts.join(", ")}]`;
+  const name = str(a.description);
+  return `${name && name !== "Object" ? `${name} ` : ""}{${parts.join(", ")}}`;
+}
+
 /**
  * One console entry, or null for what isn't shown. Headless always has an agent
  * attached, so log/info come through (as the app does while one is connected).
@@ -52,7 +72,7 @@ export function consoleEntry(method: string, p: Json): Entry | null {
       .map((a) =>
         typeof a.value === "string"
           ? a.value
-          : str(a.description) || JSON.stringify(a.value ?? null),
+          : previewText(a) || str(a.description) || JSON.stringify(a.value ?? null),
       )
       .join(" ");
     const frame =

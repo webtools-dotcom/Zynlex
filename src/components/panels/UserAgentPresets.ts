@@ -6,8 +6,8 @@ export interface UserAgentPreset {
 
 export const UA_PRESETS: UserAgentPreset[] = [
   {
-    label: "Chrome 125 (Windows)",
-    ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+    label: "Chrome 159 (Windows)",
+    ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
     category: "desktop",
   },
   {
@@ -21,13 +21,13 @@ export const UA_PRESETS: UserAgentPreset[] = [
     category: "desktop",
   },
   {
-    label: "Edge 125 (Windows)",
-    ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 Edg/125.0.0.0",
+    label: "Edge 159 (Windows)",
+    ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
     category: "desktop",
   },
   {
     label: "Chrome (Android 14)",
-    ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
+    ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
     category: "mobile",
   },
   {

@@ -72,9 +72,17 @@ pub(crate) fn cdp(
 }
 
 /// DevTools protocol call that waits for CDP's reply and returns its JSON.
-async fn cdp_result(wv: &tauri::Webview, method: &str, params: String) -> Result<String, String> {
+/// `session` is a frame's own CDP session (from `Target.attachToTarget`), for
+/// iframes from another site, which live in another process.
+async fn cdp_result(
+    wv: &tauri::Webview,
+    method: &str,
+    params: String,
+    session: Option<String>,
+) -> Result<String, String> {
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
-    use windows_core::HSTRING;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_11;
+    use windows_core::{Interface, HSTRING};
     let (tx, rx) = tokio::sync::oneshot::channel();
     let method = method.to_string();
     let err_method = method.clone();
@@ -85,11 +93,19 @@ async fn cdp_result(wv: &tauri::Webview, method: &str, params: String) -> Result
                 Ok(())
             },
         ));
-        let _ = core.CallDevToolsProtocolMethod(
-            &HSTRING::from(err_method.as_str()),
-            &HSTRING::from(params),
-            &handler,
-        );
+        let method = HSTRING::from(err_method.as_str());
+        let params = HSTRING::from(params);
+        let _ = match session {
+            None => core.CallDevToolsProtocolMethod(&method, &params, &handler),
+            Some(s) => core.cast::<ICoreWebView2_11>().and_then(|core| {
+                core.CallDevToolsProtocolMethodForSession(
+                    &HSTRING::from(s),
+                    &method,
+                    &params,
+                    &handler,
+                )
+            }),
+        };
     })?;
     rx.await.map_err(|_| "CDP: no reply".to_string())?
 }
@@ -103,9 +119,10 @@ pub async fn browser_cdp(
     tab_id: String,
     method: String,
     params: String,
+    session: Option<String>,
 ) -> Result<String, String> {
     let wv = find_tab_webview(&app, &webview_label_for_tab(&tab_id)).ok_or("tab not loaded")?;
-    cdp_result(&wv, &method, params).await
+    cdp_result(&wv, &method, params, session).await
 }
 
 // ─── Injected Scripts ────────────────────────────────────────────────
@@ -213,6 +230,24 @@ async fn wait_until_absent(app: &AppHandle, state: &crate::BrowserState, label: 
     }
 }
 
+/// Whether a tab may go to `url`. Not the app's own origin: every webview in this
+/// process can load it, and only there is IPC allowed (docs/architecture.md). The
+/// rest is Chromium's to judge: it refuses file: and data: from a page, and
+/// WebView2 asks before it starts another program for a mailto: or custom scheme.
+fn may_navigate(url: &url::Url) -> bool {
+    let own_origin = url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost");
+    // about:blank is only the webview's own first page; reporting it would rename the tab.
+    !own_origin && url.scheme() != "about"
+}
+
+/// Whether `window.open` gets a real popup window instead of a tab. One with a
+/// size (a sign-in popup) or no address yet (`window.open('')`, a blob: preview)
+/// needs `window.opener` and the reference `open()` returns; a tab is another
+/// webview and has neither, so "Sign in with Google" never finished.
+fn needs_own_window(url: &url::Url, has_size: bool) -> bool {
+    has_size || !matches!(url.scheme(), "http" | "https")
+}
+
 /// Build a child Webview for a tab. Injects per-tab __ZYNLEX_TAB_ID plus
 /// all shared init scripts (core, chrome features, JSON viewer).
 ///
@@ -308,10 +343,15 @@ fn create_webview_for_tab(
     let page_new_window = page_shown.clone();
     let builder = builder
         .on_navigation(move |nav_url| {
-            let scheme = nav_url.scheme();
-            let allowed = matches!(scheme, "http" | "https" | "" | "tauri");
-            if !allowed {
+            if !may_navigate(nav_url) {
                 return false;
+            }
+            // mailto: and the like leave the page where it is.
+            if !matches!(
+                nav_url.scheme(),
+                "http" | "https" | "file" | "blob" | "data"
+            ) {
+                return true;
             }
             // Before the request goes out, so the new page's sockets are seen.
             if let Some(wv) = app_for_nav.get_webview(&label_for_nav) {
@@ -329,6 +369,7 @@ fn create_webview_for_tab(
         })
         .on_page_load(move |_webview, payload| match payload.event() {
             PageLoadEvent::Started => {
+                net::forget_pending(&tab_id_load);
                 if let Ok(mut page) = page_shown.lock() {
                     *page = payload.url().to_string();
                 }
@@ -350,7 +391,7 @@ fn create_webview_for_tab(
                 );
             }
         })
-        .on_new_window(move |url, _features| {
+        .on_new_window(move |url, features| {
             let page = page_new_window
                 .lock()
                 .map(|p| p.clone())
@@ -362,15 +403,24 @@ fn create_webview_for_tab(
                 );
                 return tauri::webview::NewWindowResponse::Deny;
             }
+            if !may_navigate(&url) && url.scheme() != "about" {
+                return tauri::webview::NewWindowResponse::Deny;
+            }
+            let own_window = needs_own_window(&url, features.size().is_some());
             let _ = app_for_new_window.emit(
                 "browser://open-new-tab",
                 serde_json::json!({
                     "url": url.to_string(),
                     // The opener, so an agent's action can report the tab it caused.
                     "tabId": tab_id_new_window,
+                    "ownWindow": own_window,
                 }),
             );
-            tauri::webview::NewWindowResponse::Deny
+            if own_window {
+                tauri::webview::NewWindowResponse::Allow
+            } else {
+                tauri::webview::NewWindowResponse::Deny
+            }
         })
         // Downloads go to the OS default destination. Tauri's DownloadEvent
         // exposes no progress callback, so the UI shows started → finished,
@@ -590,14 +640,7 @@ pub async fn browser_close_tab(
     }
     drop(active);
 
-    // Sweep any still-pending network request timing entries for this tab —
-    // otherwise cancelled/in-flight requests from a closed tab leak forever.
-    if let Some(store) = NETWORK_REQUEST_META.get() {
-        if let Ok(mut map) = store.lock() {
-            let prefix = format!("{}:", tab_id);
-            map.retain(|k, _| !k.starts_with(&prefix));
-        }
-    }
+    net::forget_pending(&tab_id);
 
     Ok(())
 }
@@ -816,9 +859,10 @@ pub async fn browser_capture_screenshot(
         })
         .to_string()
     } else if full {
-        let metrics: serde_json::Value =
-            serde_json::from_str(&cdp_result(&wv, "Page.getLayoutMetrics", "{}".into()).await?)
-                .map_err(|e| format!("screenshot: {e}"))?;
+        let metrics: serde_json::Value = serde_json::from_str(
+            &cdp_result(&wv, "Page.getLayoutMetrics", "{}".into(), None).await?,
+        )
+        .map_err(|e| format!("screenshot: {e}"))?;
         let size = &metrics["cssContentSize"];
         let w = size["width"].as_f64().unwrap_or(0.0).ceil();
         let h = size["height"].as_f64().unwrap_or(0.0).ceil().min(16384.0);
@@ -831,7 +875,7 @@ pub async fn browser_capture_screenshot(
     } else {
         r#"{"format":"png"}"#.into()
     };
-    let json = cdp_result(&wv, "Page.captureScreenshot", params).await?;
+    let json = cdp_result(&wv, "Page.captureScreenshot", params, None).await?;
     let data = serde_json::from_str::<serde_json::Value>(&json)
         .ok()
         .and_then(|v| v["data"].as_str().map(str::to_owned))
@@ -1381,4 +1425,42 @@ pub async fn browser_restore_tab_state(
         .map_err(|e| format!("browser_restore_tab_state eval failed: {}", e))?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{may_navigate, needs_own_window};
+
+    fn url(s: &str) -> url::Url {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn tabs_never_load_the_apps_own_origin() {
+        assert!(!may_navigate(&url("http://tauri.localhost/index.html")));
+        assert!(!may_navigate(&url("tauri://localhost")));
+        assert!(!may_navigate(&url("about:blank")));
+        for ok in [
+            "http://localhost:5173/",
+            "https://a.dev",
+            "file:///C:/a.html",
+            "mailto:a@b.c",
+        ] {
+            assert!(may_navigate(&url(ok)), "{ok}");
+        }
+    }
+
+    #[test]
+    fn sign_in_popups_get_a_window_and_links_a_tab() {
+        assert!(!needs_own_window(&url("https://a.dev/docs"), false));
+        assert!(needs_own_window(
+            &url("https://accounts.google.com/o"),
+            true
+        ));
+        assert!(needs_own_window(&url("about:blank"), false));
+        assert!(needs_own_window(
+            &url("blob:http://localhost:3000/1"),
+            false
+        ));
+    }
 }

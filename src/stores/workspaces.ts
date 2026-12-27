@@ -149,9 +149,11 @@ export const useWorkspacesStore = create<WorkspacesStore>()(
         set((s) => {
           const ws = s.workspaces[wsId];
           if (!ws) return;
+          const at = ws.tabIds.indexOf(tabId);
           ws.tabIds = ws.tabIds.filter((id: string) => id !== tabId);
           if (ws.activeTabId === tabId) {
-            ws.activeTabId = ws.tabIds[ws.tabIds.length - 1] ?? null;
+            // The tab that slides into its place, as in every browser, or the one before.
+            ws.activeTabId = ws.tabIds[at] ?? ws.tabIds[ws.tabIds.length - 1] ?? null;
           }
         });
       },

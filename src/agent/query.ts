@@ -5,26 +5,46 @@
  * reach for: CSS, `text=` (quoted: exact), `:has-text("…")`, `role=button[name="…"]`
  * (getByRole), `label=` (getByLabel), `nth=N`, `has-text=` (filter), `frame` (into an iframe), XPath (`xpath=`, `//`, `..`), and `>>` to scope each part
  * within the matches of the one before. Matching is Playwright's: substring,
- * case-insensitive, whitespace collapsed; quoted means exact.
+ * case-insensitive, whitespace collapsed; quoted means exact, `/…/i` is a
+ * regular expression. Open shadow roots are searched too, as Playwright does.
+ * `has=`, `has-not=`, `or=` and `and=` take a selector as a JSON string.
  *
  * ponytail: roles come from tags and `role=` only (no full ARIA computation);
  * names from aria-label, labels, title, alt, placeholder, button value, text.
  */
-export const QUERY = `((sel, root) => {
+export const QUERY = `(function run(sel, root, from = 0) {
   const norm = (s) => String(s ?? "").replace(/\\s+/g, " ").trim();
-  const textOf = (el) => norm(el.innerText ?? el.textContent);
+  const BTN = "input[type=button],input[type=submit],input[type=reset]";
+  const textOf = (el) => norm(el.matches && el.matches(BTN) ? el.value : (el.innerText ?? el.textContent));
   const unq = (s) => {
+    const re = /^\\/(.+)\\/([a-z]*)$/s.exec(s.trim());
+    if (re) return { re: new RegExp(re[1], re[2].replace("g", "")) };
     const m = /^(["'])(.*)\\1$/.exec(s.trim());
     return m ? { t: m[2], exact: true } : { t: s.trim(), exact: false };
   };
-  const hit = (have, want) => want.exact ? norm(have) === want.t : norm(have).toLowerCase().includes(want.t.toLowerCase());
+  const hit = (have, want) => want.re ? want.re.test(norm(have)) : want.exact ? norm(have) === want.t : norm(have).toLowerCase().includes(want.t.toLowerCase());
+  // An icon button's name is in its picture.
+  const iconOf = (el) => {
+    const i = el.querySelector("[aria-label],img[alt],svg title");
+    return i ? i.getAttribute("aria-label") || i.getAttribute("alt") || i.textContent : "";
+  };
   const nameOf = (el) => norm(
+    (el.getAttribute("aria-labelledby") || "").split(/\\s+/).filter(Boolean)
+      .map((id) => el.getRootNode().getElementById?.(id)).filter(Boolean).map(textOf).join(" ") ||
     el.getAttribute("aria-label") ||
     (el.labels && el.labels.length ? [...el.labels].map(textOf).join(" ") : "") ||
-    el.getAttribute("title") || el.getAttribute("alt") ||
-    (el.matches("input[type=button],input[type=submit],input[type=reset]") ? el.value : "") ||
-    (el.matches("input,textarea,select") ? el.getAttribute("placeholder") : "") ||
-    textOf(el));
+    el.getAttribute("alt") ||
+    (el.matches("input,textarea,select") && !el.matches(BTN) ? "" : textOf(el) || iconOf(el)) ||
+    el.getAttribute("title") ||
+    (el.matches("input,textarea") ? el.getAttribute("placeholder") : ""));
+  // getByRole skips what assistive tech can't see (a closed menu, a hidden dialog).
+  const exposed = (el) => {
+    if (el.localName === "option") return true;
+    for (let n = el; n; n = n.parentElement || n.getRootNode().host) {
+      if (n.getAttribute("aria-hidden") === "true") return false;
+    }
+    return !el.checkVisibility || el.checkVisibility({ visibilityProperty: true });
+  };
   const ROLES = {
     button: "button,input[type=button],input[type=submit],input[type=reset],[role=button]",
     link: "a[href],[role=link]",
@@ -51,21 +71,22 @@ export const QUERY = `((sel, root) => {
     slider: "input[type=range],[role=slider]",
     spinbutton: "input[type=number],[role=spinbutton]",
   };
-  const all = (scope, css) => [...scope.querySelectorAll(css)];
+  const all = (scope, css) => {
+    const out = [];
+    const visit = (r) => {
+      for (const e of r.querySelectorAll(css)) out.push(e);
+      for (const e of r.querySelectorAll("*")) if (e.shadowRoot) visit(e.shadowRoot);
+    };
+    if (scope.shadowRoot) visit(scope.shadowRoot);
+    visit(scope);
+    return out;
+  };
   // The deepest matches only: text= on a list would otherwise match the list, its item and the page.
   const innermost = (els) => els.filter((e) => !els.some((o) => o !== e && e.contains(o)));
   const step = (part, scopes) => {
     let m;
-    // frameLocator(): into each same-origin iframe's document (a cross-origin one can't be read).
-    if (part === "frame") {
-      return scopes.flatMap((e) => {
-        try {
-          return e.contentDocument ? [e.contentDocument] : [];
-        } catch {
-          return [];
-        }
-      });
-    }
+    // frameLocator(): into each same-origin iframe's document.
+    if (part === "frame") return scopes.flatMap((e) => e.contentDocument ? [e.contentDocument] : []);
     // XPath, as Playwright reads it: xpath=…, or a part starting with // or .. (locator("..") is the parent).
     if ((m = /^xpath=(.*)$/s.exec(part)) || /^(\\/\\/|\\.\\.)/.test(part)) {
       const xp = m ? m[1] : part;
@@ -84,26 +105,58 @@ export const QUERY = `((sel, root) => {
       const want = unq(m[1]);
       return scopes.filter((e) => e.nodeType === 1 && hit(textOf(e), want));
     }
+    if ((m = /^(has|has-not|or|and)=(".*")$/s.exec(part))) {
+      const inner = JSON.parse(m[2]);
+      if (m[1] === "has") return scopes.filter((e) => run(inner, e).length);
+      if (m[1] === "has-not") return scopes.filter((e) => !run(inner, e).length);
+      const other = run(inner, undefined, from);
+      if (m[1] === "and") return scopes.filter((e) => other.includes(e));
+      return [...new Set([...scopes, ...other])].sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
+    }
+    if (part === "visible") {
+      return scopes.filter((e) => e.nodeType === 1 && (!e.checkVisibility || e.checkVisibility({ visibilityProperty: true })));
+    }
+    if ((m = /^has-not-text=(.*)$/s.exec(part))) {
+      const want = unq(m[1]);
+      return scopes.filter((e) => e.nodeType === 1 && !hit(textOf(e), want));
+    }
+    if ((m = /^attr=([a-z-]+):(.*)$/s.exec(part))) {
+      const want = unq(m[2]);
+      return scopes.flatMap((s) => all(s, "[" + m[1] + "]").filter((e) => hit(e.getAttribute(m[1]), want)));
+    }
     if ((m = /^text=(.*)$/s.exec(part))) {
       const want = unq(m[1]);
-      return scopes.flatMap((s) => innermost(all(s, "*").filter((e) => hit(textOf(e), want))));
+      return scopes.flatMap((s) => innermost(all(s, "*").filter((e) => !e.matches("script,style,noscript,template,head,head *") && hit(textOf(e), want))));
     }
     if ((m = /^label=(.*)$/s.exec(part))) {
       const want = unq(m[1]);
       return scopes.flatMap((s) => all(s, "input,textarea,select,[contenteditable],[role=textbox],[role=combobox]").filter((e) => hit(nameOf(e), want)));
     }
-    if ((m = /^role=([a-z]+)(?:\\[name=(.*)\\])?$/s.exec(part))) {
+    if ((m = /^role=([a-z]+)(?:\\[level=(\\d)\\])?(?:\\[name=(.*)\\])?$/s.exec(part))) {
       const css = ROLES[m[1]] ?? "[role=" + m[1] + "]";
-      const want = m[2] == null ? null : unq(m[2]);
-      return scopes.flatMap((s) => all(s, css).filter((e) => !want || hit(nameOf(e), want)));
+      const want = m[3] == null ? null : unq(m[3]);
+      const level = (e) => e.getAttribute("aria-level") || e.localName.slice(1);
+      return scopes.flatMap((s) => all(s, css).filter((e) => (!m[2] || level(e) === m[2]) && (!want || hit(nameOf(e), want)) && exposed(e)));
     }
     // CSS, with any :has-text("…") taken out and applied as a filter.
     const texts = [];
     const css = part.replace(/:has-text\\((["'])(.*?)\\1\\)/g, (_, q, t) => { texts.push({ t, exact: false }); return ""; }) || "*";
-    return scopes.flatMap((s) => all(s, css).filter((e) => texts.every((w) => hit(textOf(e), w))));
+    let els = scopes.flatMap((s) => all(s, css));
+    // "my-card button": a descendant inside the shadow root of what comes before it.
+    if (!els.length && /^[^\\s>+~,()"']+(\\s+[^\\s>+~,()"']+)+$/.test(css)) {
+      els = css.split(/\\s+/).reduce((from, c) => from.flatMap((s) => all(s, c)), scopes);
+    }
+    return els.filter((e) => texts.every((w) => hit(textOf(e), w)));
   };
   let found = [root ?? document];
-  for (const part of sel.split(/\\s*>>\\s*/)) {
+  // \`from\`: the parts that led into this frame from outside it (see frames.ts).
+  const parts = sel.split(/\\s*>>\\s*/).slice(root ? 0 : from);
+  for (const [i, part] of parts.entries()) {
+    if (part.trim() === "frame" && found.some((e) => e.localName === "iframe" && !e.contentDocument)) {
+      const before = parts.slice(0, i).join(" >> ");
+      if (found.length > 1) throw new Error("strict mode violation: " + JSON.stringify(before) + " matches " + found.length + " iframes. Use .first(), .nth(i) or a narrower selector.");
+      throw new Error("zynlex-frame:" + JSON.stringify({ sel: before, parts: i + 1 }));
+    }
     found = [...new Set(step(part.trim(), found))];
   }
   return found;
@@ -138,9 +191,9 @@ export function parseSelector(v: unknown): string {
 }
 
 /** In-page expression: the `nth` match of `sel`, or a string saying why there's none to use. */
-export function findExpression(sel: string, nth: number | null): string {
+export function findExpression(sel: string, nth: number | null, query = QUERY): string {
   return `(() => {
-  const els = ${QUERY}(${JSON.stringify(sel)});
+  const els = ${query}(${JSON.stringify(sel)});
   const nth = ${nth == null ? "null" : Number(nth)};
   if (nth == null && els.length > 1) {
     const show = els.slice(0, 3).map((e) => "<" + e.tagName.toLowerCase() + "> " + JSON.stringify(String(e.innerText ?? e.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 40)));
