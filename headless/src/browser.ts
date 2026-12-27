@@ -5,7 +5,7 @@
  * separated by NUL bytes (fd 3 to the browser, fd 4 from it).
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rm } from "node:fs";
+import { existsSync, mkdtempSync, rm, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -171,6 +171,16 @@ export function launch(opts: LaunchOptions = {}): Connection {
   const proc: ChildProcess = spawn(exe, args, {
     stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
   });
+  // A crashed page's process ends only after its core dump, and one with all its
+  // memory takes Ubuntu's collector over 30 s: until then every call on it hangs.
+  // Set right after the start, every process the browser forks inherits it.
+  if (process.platform === "linux" && proc.pid) {
+    try {
+      writeFileSync(`/proc/${proc.pid}/coredump_filter`, "0");
+    } catch {
+      // No such file here (dumps are off), or it has gone already ("exit" says why).
+    }
+  }
   const toBrowser = proc.stdio[3] as Writable;
   const fromBrowser = proc.stdio[4] as Readable;
   let stderr = "";
