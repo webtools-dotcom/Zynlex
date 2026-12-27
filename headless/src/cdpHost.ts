@@ -22,7 +22,14 @@ import {
 import { findMock, headersFor } from "@/agent/match";
 import { mockTool, type RuleBook } from "@/agent/mockTool";
 import { notePopup } from "@/agent/popups";
-import type { ConsoleEntry, HeaderRule, MockRule, NetworkLogEntry, SocketLog } from "@/agent/types";
+import type {
+  ConsoleEntry,
+  DownloadItem,
+  HeaderRule,
+  MockRule,
+  NetworkLogEntry,
+  SocketLog,
+} from "@/agent/types";
 import { isLoopbackUrl } from "@/lib/url";
 import type { CdpEvent, Connection } from "./browser";
 import { consoleEntry, resourceType, wsEvent } from "./events";
@@ -50,6 +57,7 @@ interface Pending {
   headers?: [string, string][];
   length?: number;
   mocked?: boolean;
+  frameId?: string;
 }
 
 interface TabState {
@@ -77,6 +85,8 @@ export interface CdpHostOptions {
   allow?: string[];
   /** Where screenshots and spilled output go. */
   outDir: string;
+  /** Save downloads in `outDir` and report them. Not on a browser someone else started: that would move its downloads. */
+  downloads?: boolean;
 }
 
 export class CdpHost implements Host {
@@ -97,6 +107,7 @@ export class CdpHost implements Host {
   private mocks: MockRule[] = [];
   private headerRules: HeaderRule[] = [];
   private allow: Set<string>;
+  private downloadItems: DownloadItem[] = [];
 
   constructor(
     private conn: Connection,
@@ -109,6 +120,15 @@ export class CdpHost implements Host {
     mkdirSync(opts.outDir, { recursive: true });
     conn.onEvent((e) => this.onEvent(e));
     void conn.send("Target.setDiscoverTargets", { discover: true }).catch(() => {});
+    if (opts.downloads) {
+      void conn
+        .send("Browser.setDownloadBehavior", {
+          behavior: "allow",
+          downloadPath: opts.outDir,
+          eventsEnabled: true,
+        })
+        .catch(() => {});
+    }
   }
 
   // ── Scope ──
@@ -143,6 +163,7 @@ export class CdpHost implements Host {
         url: "about:blank",
       });
       await this.adopt(state, targetId);
+      await this.trustLocal(state, url);
       await this.cdpNow(state, "Page.navigate", { url });
     })();
     state.ready.catch(() => {});
@@ -165,6 +186,9 @@ export class CdpHost implements Host {
   }
   async navigate(id: string, url: string): Promise<void> {
     this.mark(id, true);
+    const s = this.tabsById.get(id);
+    await s?.ready;
+    if (s) await this.trustLocal(s, url);
     await this.cdp(id, "Page.navigate", { url });
   }
   async reload(id: string): Promise<void> {
@@ -250,7 +274,7 @@ export class CdpHost implements Host {
     return this.writeLog;
   }
   downloads() {
-    return [];
+    return this.downloadItems;
   }
 
   // ── Machine ──
@@ -357,6 +381,56 @@ export class CdpHost implements Host {
   }
 
   // ── Internals ──
+  /** A dev server's self-signed certificate is fine on this machine, and only there. */
+  private async trustLocal(s: TabState, url: string): Promise<void> {
+    await this.cdpNow(s, "Security.setIgnoreCertificateErrors", {
+      ignore: isLoopbackUrl(url),
+    }).catch(() => {});
+  }
+
+  /** The tab's page crashed (out of memory, usually): it answers nothing any more, so it goes. */
+  private crashed(s: TabState): void {
+    this.closeTab(s.tab.id);
+    if (s.sessionId) {
+      this.conn.drop(
+        s.sessionId,
+        `The page crashed (${s.tab.url}), and its tab is closed. Open it again.`,
+      );
+    }
+  }
+
+  private onDownload(method: string, p: Json): void {
+    const id = String(p.guid);
+    if (method === "Browser.downloadWillBegin") {
+      const owner = [...this.tabsById.values()].find((s) => s.mainFrame === p.frameId);
+      const filename = String(p.suggestedFilename);
+      this.downloadItems = [
+        {
+          id,
+          url: String(p.url),
+          filename,
+          path: join(this.opts.outDir, filename),
+          status: "active" as const,
+          startedAt: Date.now(),
+          tabId: owner?.tab.id ?? this.active ?? undefined,
+        },
+        ...this.downloadItems,
+      ].slice(0, 50);
+      return;
+    }
+    if (p.state === "inProgress") return;
+    this.downloadItems = this.downloadItems.map((d) =>
+      d.id === id
+        ? {
+            ...d,
+            status: p.state === "completed" ? ("done" as const) : ("failed" as const),
+            // The name it really got: a second file.csv is "file (1).csv".
+            path: typeof p.filePath === "string" ? p.filePath : d.path,
+          }
+        : d,
+    );
+  }
+
   private newState(url: string): TabState {
     const id = randomUUID().replace(/-/g, "");
     const state: TabState = {
@@ -385,7 +459,7 @@ export class CdpHost implements Host {
     state.sessionId = sessionId;
     this.bySession.set(sessionId, state);
     await Promise.all(
-      ["Page.enable", "Runtime.enable", "Log.enable", "DOM.enable"].map((m) =>
+      ["Inspector.enable", "Page.enable", "Runtime.enable", "Log.enable", "DOM.enable"].map((m) =>
         this.cdpNow(state, m),
       ),
     );
@@ -512,8 +586,16 @@ export class CdpHost implements Host {
       if (s) this.forget(s);
       return;
     }
+    if (method === "Browser.downloadWillBegin" || method === "Browser.downloadProgress") {
+      this.onDownload(method, p);
+      return;
+    }
     const s = e.sessionId ? this.bySession.get(e.sessionId) : undefined;
     if (!s) return;
+    if (method === "Inspector.targetCrashed") {
+      this.crashed(s);
+      return;
+    }
     const entry = consoleEntry(method, p);
     if (entry) {
       this.addConsole(s, entry);
@@ -540,6 +622,12 @@ export class CdpHost implements Host {
         if (!f.parentId) s.tab = { ...s.tab, url: String(f.url) + String(f.urlFragment ?? "") };
         break;
       }
+      case "Page.frameDetached":
+        // An iframe of another site moves to a process of its own, and its
+        // requests finish there, out of this session's sight (a removed one's
+        // never do): waiting for them held every page with one for 8 s.
+        for (const [id, r] of s.pending) if (r.frameId === p.frameId) s.pending.delete(id);
+        break;
       case "Page.navigatedWithinDocument":
         if (p.frameId === s.mainFrame) s.tab = { ...s.tab, url: String(p.url) };
         break;
@@ -572,6 +660,7 @@ export class CdpHost implements Host {
           type,
           referrer: String((req.headers as Json)?.Referer ?? ""),
           start: Date.now(),
+          frameId: String(p.frameId ?? ""),
           mocked: s.mockedEarly.delete(String(p.requestId)),
         });
         break;

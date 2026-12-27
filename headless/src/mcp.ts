@@ -3,7 +3,7 @@
  * the agent engine on headless Chromium. Same tools and replies as the app's
  * zynlex-mcp, minus `recording` (it needs a person recording in the app).
  */
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -27,6 +27,27 @@ const INSTRUCTIONS =
 
 const tools = (TOOLS as { name: string }[]).filter((t) => t.name !== "recording");
 
+/** Largest screenshot sent in the reply (bytes); a bigger one is only its path. */
+const MAX_INLINE_SHOT = 1_000_000;
+
+/**
+ * The screenshot itself, next to its path. Without it the agent spends a whole
+ * turn reading the file, and one that can't read files never sees it. Not for
+ * whole pages: they're shrunk until nothing is legible, at full price.
+ */
+export function picture(tool: string, ok: boolean, text: string): object[] {
+  const path =
+    ok && tool === "screenshot" ? /^Saved (.+?\.png)(?! \(whole page)/m.exec(text)?.[1] : null;
+  if (!path) return [];
+  try {
+    const png = readFileSync(path);
+    if (png.length > MAX_INLINE_SHOT) return [];
+    return [{ type: "image", data: png.toString("base64"), mimeType: "image/png" }];
+  } catch {
+    return [];
+  }
+}
+
 export async function serveMcp(opts: McpOptions): Promise<void> {
   let conn: Connection | null = null;
   let starting: Promise<void> | null = null;
@@ -43,7 +64,7 @@ export async function serveMcp(opts: McpOptions): Promise<void> {
           ? await attach(opts.cdp)
           : launch({ headed: opts.headed, browser: opts.browser });
         const outDir = opts.out ?? mkdtempSync(join(tmpdir(), "zynlex-agent-"));
-        setHost(new CdpHost(conn, { allow: opts.allow, outDir }));
+        setHost(new CdpHost(conn, { allow: opts.allow, outDir, downloads: !opts.cdp }));
       })().catch((e) => {
         // A failed start is retried on the next call, not remembered.
         starting = null;
@@ -102,7 +123,10 @@ export async function serveMcp(opts: McpOptions): Promise<void> {
         } else {
           [ok, text] = await call(name, args);
         }
-        return result({ content: [{ type: "text", text }], isError: !ok });
+        return result({
+          content: [{ type: "text", text }, ...picture(name, ok, text)],
+          isError: !ok,
+        });
       }
       default:
         send({

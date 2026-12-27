@@ -34,8 +34,17 @@ let app: { url: string; close: () => void };
 beforeAll(async () => {
   app = await startFixture();
   conn = launch();
-  setHost(new CdpHost(conn, { outDir: mkdtempSync(join(tmpdir(), "zynlex-test-")) }));
+  setHost(new CdpHost(conn, { outDir: mkdtempSync(join(tmpdir(), "zynlex-test-")), downloads: true }));
 });
+
+/** Runs a script as the MCP server does. */
+const script = (code: string) =>
+  runScript(code, "", (tool, args) =>
+    runTool(tool, args).then(
+      (t): [boolean, string] => [true, t],
+      (e): [boolean, string] => [false, e instanceof Error ? e.message : String(e)],
+    ),
+  );
 
 afterAll(async () => {
   await conn?.close();
@@ -197,6 +206,101 @@ describe("headless engine", () => {
     );
     expect(ok).toBe(false);
     expect(text).toContain("blocks every method");
+  });
+
+  it("works pickers, styled and late controls, shadow DOM and filters as Playwright does", async () => {
+    const [ok, text] = await script(
+      `const logs = [];
+       page.on('console', (m) => logs.push(m.text()));
+       const r = {};
+       const out = () => page.textContent('#out');
+       r.status = (await page.goto(${JSON.stringify(`${app.url}hard`)})).status();
+       await page.fill('#date', '2026-12-31');
+       await page.fill('#range', '7');
+       r.values = [await page.inputValue('#date'), await page.inputValue('#range')];
+       await page.check('#cb');
+       r.checked = await page.isChecked('#cb');
+       await page.selectOption('#multi', ['a', 'c']);
+       r.multi = await page.evaluate(() => [...multi.selectedOptions].map((o) => o.value));
+       await page.dblclick('#dbl');
+       r.dbl = await out();
+       await page.click('#ctx', { button: 'right' });
+       r.ctx = await out();
+       await page.getByRole('button', { name: 'Inside' }).click();
+       r.shadow = await out();
+       await page.evaluate(() => { setTimeout(() => { late.disabled = false; }, 700); });
+       await page.click('#late');
+       r.late = await out();
+       await page.locator('.row').filter({ has: page.getByText('Pear') }).getByRole('button').click();
+       r.has = await out();
+       r.counts = [
+         await page.locator('.row').filter({ hasNotText: 'Pear' }).count(),
+         await page.getByRole('heading', { name: 'Same', level: 3 }).count(),
+         await page.getByText(/^\\d+ items$/).count(),
+         await page.locator('#nope').or(page.locator('#txt')).count(),
+       ];
+       await page.locator('#txt').pressSequentially("a.'(é");
+       r.typed = await page.inputValue('#txt');
+       r.keys = await page.evaluate(() => keys);
+       await page.evaluate(() => console.log('hello'));
+       r.logs = logs;
+       r.hidden = await page.click('#hid', { timeout: 300 }).catch((e) => e.message);
+       const [d] = await Promise.all([page.waitForEvent('download'), page.click('#dl')]);
+       r.download = d.suggestedFilename();
+       return r;`,
+    );
+    expect(ok, text).toBe(true);
+    const r = JSON.parse(/\{.*\}/.exec(text)?.[0] ?? "null");
+    expect(r).toMatchObject({
+      status: 200,
+      values: ["2026-12-31", "7"],
+      checked: true,
+      multi: ["a", "c"],
+      dbl: "double",
+      ctx: "context",
+      shadow: "shadow",
+      late: "late",
+      has: "Pear",
+      counts: [1, 1, 1, 1],
+      typed: "a.'(é",
+      keys: ["KeyA", "Period", "Quote", "Digit9+shift"],
+      logs: ["hello"],
+      download: "file.csv",
+    });
+    expect(r.hidden).toMatch(/is hidden/);
+    expect(text).toMatch(/Downloaded file\.csv to/);
+  });
+
+  it("says a page failed to load, and with which status", async () => {
+    const [, broken] = await script(`return (await page.goto('${app.url}500')).status()`);
+    expect(broken).toMatch(/^500/);
+    const [ok, dead] = await script("await page.goto('http://localhost:59999/')");
+    expect(ok).toBe(false);
+    expect(dead).toContain("ERR_CONNECTION_REFUSED");
+  });
+
+  it("runs eval code as it is, a function body with return, or a function", async () => {
+    await call("open", { url: `${app.url}hard` });
+    expect(await call("eval", { code: "(() => { const a = 5; return a; })()" })).toMatch(/^5/);
+    expect(await call("eval", { code: "const r = await 7;\nreturn r;" })).toMatch(/^7/);
+    expect(await call("eval", { code: "() => document.title" })).toMatch(/^"Hard"/);
+  });
+
+  it("fails the call and drops the tab when the page crashes, and can go on", async () => {
+    await call("open", { url: `${app.url}hard` });
+    const crash = call("eval", { code: "new Promise(() => {})" }).catch((e) => String(e));
+    const { targetInfos } = await conn.send<{ targetInfos: { targetId: string; url: string }[] }>(
+      "Target.getTargets",
+    );
+    for (const t of targetInfos.filter((i) => i.url.endsWith("/hard"))) {
+      const { sessionId } = await conn.send<{ sessionId: string }>("Target.attachToTarget", {
+        targetId: t.targetId,
+        flatten: true,
+      });
+      void conn.send("Page.crash", {}, sessionId).catch(() => {});
+    }
+    expect(await crash).toMatch(/crashed/);
+    expect(await call("open", { url: app.url })).toContain("Fixture");
   });
 
   it("lists a request that got no response in network, with failed too", async () => {

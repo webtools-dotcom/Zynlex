@@ -89,7 +89,6 @@ import {
   downloadLines,
   dragPath,
   errorLine,
-  evalSource,
   findDevice,
   formatEvalValue,
   HIDDEN,
@@ -866,10 +865,11 @@ describe("agent tools", () => {
       await expect(
         runAgentTool("page", { op: "act", action: "press", text: "Hyper" }),
       ).rejects.toThrow("any single character");
-      // type() sends one input event per character, as a person's typing does.
+      // type() presses each key, as a person does; one no keyboard has is inserted.
       hooks.cdp.length = 0;
-      await runAgentTool("page", { op: "act", action: "insert", text: "yo" });
-      expect(hooks.cdp.filter((m) => m === "Input.insertText")).toHaveLength(2);
+      await runAgentTool("page", { op: "act", action: "insert", text: "yé" });
+      expect(hooks.cdp).toContain("Input.dispatchKeyEvent");
+      expect(hooks.cdp.filter((m) => m === "Input.insertText")).toHaveLength(1);
       const c = JSON.parse(await runAgentTool("page", { op: "cookies" }));
       expect(c.value).toEqual([{ name: "prefs", value: "x" }]);
       hooks.answer = null;
@@ -1182,16 +1182,6 @@ describe("findDevice", () => {
 });
 
 describe("eval", () => {
-  it("runs code with a return as an async function body, else as an expression", () => {
-    expect(evalSource("document.title")).toBe("document.title");
-    expect(evalSource("await fetch('/api').then((r) => r.status)")).toBe(
-      "await fetch('/api').then((r) => r.status)",
-    );
-    const body = evalSource("const r = await fetch('/api');\nreturn r.status;");
-    expect(body.startsWith("(async () => {")).toBe(true);
-    expect(body.endsWith("})()")).toBe(true);
-  });
-
   it("formats values as compact JSON", () => {
     expect(formatEvalValue({ type: "object", value: { a: [1, 2], b: "x" } })).toBe(
       '{"a":[1,2],"b":"x"}',

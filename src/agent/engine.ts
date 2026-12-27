@@ -160,8 +160,12 @@ function consoleLine(e: ConsoleEntry): string {
   return `  ${e.text.replace(/\n/g, "\n    ")}${where}${times}`;
 }
 
+/** A URL short enough for a list: trackers put kilobytes in a query. `id` shows it whole. */
+const listUrl = (url: string) =>
+  url.length > 160 ? `${url.slice(0, 140)}…(${url.length} chars)` : url;
+
 const netLine = (n: NetworkLogEntry) =>
-  `  ${n.id} ${n.method} ${n.statusCode} ${n.durationMs}ms ${n.resourceType} ${n.url}${n.mocked ? " (mocked)" : ""}`;
+  `  ${n.id} ${n.method} ${n.statusCode} ${n.durationMs}ms ${n.resourceType} ${listUrl(n.url)}${n.mocked ? " (mocked)" : ""}`;
 
 function section(title: string, lines: string[]): string[] {
   return lines.length ? [`${lines.length} ${title}:`, ...lines] : [];
@@ -290,7 +294,7 @@ async function closeAgentTab(arg: string): Promise<string> {
   }
   host.closeTab(t.id);
   forgetAgentTab(t.id);
-  for (const m of [emulated, dialogs, flaggedRefs]) m.delete(t.id);
+  for (const m of [emulated, dialogs, flaggedRefs, mice, noise]) m.delete(t.id);
   forgetViews(t.id);
   return `Closed [${shortId(t)}] ${t.url}\n${await tabsTool()}`;
 }
@@ -383,6 +387,33 @@ export const QUIET_PROBE = `(() => {
 })()`;
 
 const SETTLE_TIMEOUT = 10_000;
+/** How long a page known to change by itself, and any other, is given to go still once loaded. */
+const BUSY_DOM_MS = 1000;
+const MOVING_DOM_MS = 3000;
+/** After this, requests that aren't the page's own work (another site's, a repeating poll) aren't waited for. */
+const SIDE_REQUEST_MS = 2000;
+/** How long a page on the web is given to finish loading once its document is parsed. */
+const WEB_LOAD_MS = 4000;
+
+/**
+ * Per tab, what never went quiet the last time it was waited for (a clock, an
+ * ad, a long poll), so the next action doesn't wait the full time for it again.
+ */
+const noise = new Map<string, { dom: boolean; load: boolean; urls: Set<string> }>();
+/** A request's URL without its query; the app gives a bare URL, headless "METHOD url". */
+const requestKey = (r: string) => r.replace(/^[A-Z]+ /, "").split(/[?#]/)[0];
+
+/** Whether a "METHOD url" goes to another site than a page on the web. A local app's requests all count as its own. */
+export function isThirdParty(request: string, pageUrl: string): boolean {
+  if (isLoopbackUrl(pageUrl)) return false;
+  // ponytail: the last two labels, so everything under co.uk is one site (it waits longer, never less).
+  const site = (u: string) => new URL(u).hostname.split(".").slice(-2).join(".");
+  try {
+    return site(request.slice(request.indexOf(" ") + 1)) !== site(pageUrl);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Waits until the page has loaded, has no requests in flight and its DOM has
@@ -391,6 +422,10 @@ const SETTLE_TIMEOUT = 10_000;
  */
 async function settle(tabId: string): Promise<string | null> {
   const start = Date.now();
+  const page = host.tab(tabId)?.url ?? "";
+  const known = noise.get(tabId) ?? { dom: false, load: false, urls: new Set<string>() };
+  noise.set(tabId, known);
+  let loaded = false;
   let state = { ready: "", quietMs: 0 };
   let pending: string[] = [];
   while (Date.now() - start < SETTLE_TIMEOUT) {
@@ -406,24 +441,44 @@ async function settle(tabId: string): Promise<string | null> {
       );
       if (r === DIALOG) return dialogNote(tabId);
       state = r.result.value ?? state;
-      pending = await host.pendingRequests(tabId);
+      const rows = host.networkRows(tabId);
+      const late = Date.now() - start >= SIDE_REQUEST_MS;
+      pending = (await host.pendingRequests(tabId)).filter((r) => {
+        const key = requestKey(r);
+        if (known.urls.has(key)) return false;
+        return !(
+          late &&
+          (isThirdParty(r, page) || rows.some((n) => requestKey(n.url) === key))
+        );
+      });
     } catch {
       // Mid-navigation, or the webview isn't up yet.
       continue;
     }
-    const loading = host.tab(tabId)?.isLoading;
-    if (
-      Date.now() - start >= 300 &&
-      !loading &&
-      state.ready === "complete" &&
-      state.quietMs >= 500 &&
-      !pending.length
-    ) {
+    loaded = !host.tab(tabId)?.isLoading && state.ready === "complete";
+    if (loaded) known.load = false;
+    const waited = Date.now() - start;
+    // On the web one tracker or image can hold the load event for minutes; the page works long before.
+    const usable =
+      loaded ||
+      known.load ||
+      (waited >= WEB_LOAD_MS && state.ready === "interactive" && !isLoopbackUrl(page));
+    if (waited < 300 || !usable || pending.length) continue;
+    if (state.quietMs >= 500) {
+      known.dom = false;
       return null;
     }
+    const limit = known.dom ? BUSY_DOM_MS : MOVING_DOM_MS;
+    if (waited >= limit) {
+      known.dom = true;
+      return "The page keeps changing by itself (animation or polling?), so this didn't wait for it to stop.";
+    }
   }
+  known.load = !loaded;
+  known.dom = state.quietMs < 500;
   if (pending.length) {
-    const shown = pending.slice(0, 3).join(", ");
+    for (const r of pending) known.urls.add(requestKey(r));
+    const shown = pending.slice(0, 3).map(listUrl).join(", ");
     return `Not settled after 10s: ${pending.length} requests pending (${shown}).`;
   }
   return state.ready !== "complete"
@@ -816,11 +871,51 @@ const KEYS: Record<string, { code: number; text?: string }> = {
   End: { code: 35 },
   PageUp: { code: 33 },
   PageDown: { code: 34 },
+  Insert: { code: 45 },
+  Shift: { code: 16 },
+  Control: { code: 17 },
+  Alt: { code: 18 },
+  Meta: { code: 91 },
   ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, { code: 112 + i }])),
 };
 
 /** CDP's modifier bits, by the names Playwright's key combos use ("Control+a"). */
-const MODIFIERS: Record<string, number> = { Alt: 1, Control: 2, Ctrl: 2, Meta: 4, Shift: 8 };
+const MODIFIERS: Record<string, number> = {
+  Alt: 1,
+  Control: 2,
+  ControlOrMeta: 2,
+  Ctrl: 2,
+  Meta: 4,
+  Shift: 8,
+};
+
+/** A US keyboard's punctuation: the character, its virtual key code and its `KeyboardEvent.code`. */
+const PUNCTUATION: Record<string, [number, string]> = {
+  ";": [186, "Semicolon"],
+  "=": [187, "Equal"],
+  ",": [188, "Comma"],
+  "-": [189, "Minus"],
+  ".": [190, "Period"],
+  "/": [191, "Slash"],
+  "`": [192, "Backquote"],
+  "[": [219, "BracketLeft"],
+  "\\": [220, "Backslash"],
+  "]": [221, "BracketRight"],
+  "'": [222, "Quote"],
+  " ": [32, "Space"],
+};
+const SHIFTED = "~`!1@2#3$4%5^6&7*8(9)0_-+={[}]|\\:;\"'<,>.?/";
+
+/** The physical key that types `ch`, and whether Shift is held for it; null for one a US keyboard hasn't. */
+export function keyFor(ch: string): { code: number; name: string; shift: boolean } | null {
+  const at = SHIFTED.indexOf(ch);
+  const shift = /[A-Z]/.test(ch) || (at >= 0 && at % 2 === 0);
+  const base = shift && at >= 0 ? SHIFTED[at + 1] : ch.toUpperCase();
+  if (/^[A-Z]$/.test(base)) return { code: base.charCodeAt(0), name: `Key${base}`, shift };
+  if (/^\d$/.test(base)) return { code: base.charCodeAt(0), name: `Digit${base}`, shift };
+  const p = PUNCTUATION[base];
+  return p ? { code: p[0], name: p[1], shift } : null;
+}
 
 /**
  * Sends input events in order. A handler that opens a dialog pauses the page
@@ -840,15 +935,14 @@ async function sendInput(tabId: string, method: string, events: object[]): Promi
  */
 async function pressKey(tabId: string, combo: string): Promise<void> {
   const [, held = "", key = ""] =
-    /^((?:(?:Alt|Control|Ctrl|Meta|Shift)\+)*)(.+)$/.exec(combo) ?? [];
-  const mods = held
+    /^((?:(?:Alt|ControlOrMeta|Control|Ctrl|Meta|Shift)\+)*)(.+)$/s.exec(combo) ?? [];
+  let mods = held
     .split("+")
     .filter(Boolean)
     .reduce((bits, m) => bits | MODIFIERS[m], 0);
   // A single character ("y", "7", "/") types itself, as in Playwright.
-  const k =
-    KEYS[key] ??
-    ([...key].length === 1 ? { code: key.toUpperCase().charCodeAt(0), text: key } : null);
+  const typed = [...key].length === 1 ? keyFor(key) : null;
+  const k = KEYS[key] ?? ([...key].length === 1 ? { code: typed?.code ?? 0, text: key } : null);
   if (!k) {
     const named = Object.keys(KEYS).filter((n) => !/^F\d/.test(n));
     throw new Error(
@@ -858,8 +952,10 @@ async function pressKey(tabId: string, combo: string): Promise<void> {
   // With Control, Alt or Meta held it's a shortcut, so nothing is typed;
   // Shift alone types the shifted character.
   const text = mods & 7 ? undefined : mods & 8 && k.text ? k.text.toUpperCase() : k.text;
+  if (typed?.shift && !mods) mods = 8;
   const base = {
-    key: key === "Space" ? " " : key,
+    key: key === "Space" ? " " : typed ? (text ?? key) : key,
+    code: typed?.name ?? key,
     windowsVirtualKeyCode: k.code,
     ...(mods ? { modifiers: mods } : {}),
   };
@@ -915,6 +1011,9 @@ const HIT_TEST = `function (p) {
   const t = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
   if (!t) return "nothing (it is off screen)";
   if (this === t || this.contains(t)) return "";
+  // A styled checkbox: the real one is hidden behind its label, and a click there ticks it.
+  const label = t.closest("label");
+  if (label && label.control === this) return "";
   const name = (t.getAttribute("aria-label") || t.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 40);
   return t.tagName.toLowerCase() + (t.id ? "#" + t.id : "") + (name ? ' "' + name + '"' : "");
 }`;
@@ -1004,9 +1103,11 @@ async function aim(
   tabId: string,
   backendNodeId: number,
   verb: string,
+  force = false,
 ): Promise<{ x: number; y: number }> {
   await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
   let p = await centre(tabId, backendNodeId);
+  if (force) return p;
   let cover = await callOn(tabId, backendNodeId, HIT_TEST, p);
   if (cover) {
     await callOn(
@@ -1037,21 +1138,40 @@ async function aimShown(
   tabId: string,
   backendNodeId: number,
   verb: string,
+  force = false,
 ): Promise<{ x: number; y: number }> {
-  const p = await aim(tabId, backendNodeId, verb);
+  const p = await aim(tabId, backendNodeId, verb, force);
   if (!(await drawMark(tabId, backendNodeId, `agent: ${verb}`, p))) return p;
   await sleep(MARK_LEAD_MS);
-  return aim(tabId, backendNodeId, verb);
+  return aim(tabId, backendNodeId, verb, force);
+}
+
+/** How a click differs from a plain left one. */
+interface ClickHow {
+  button?: string;
+  count?: number;
+  /** Held keys, by the names in MODIFIERS. */
+  modifiers?: string[];
+  /** Click even if something is on top (Playwright's `force`). */
+  force?: boolean;
 }
 
 /** A real mouse click at the element's centre. */
-async function click(tabId: string, backendNodeId: number): Promise<void> {
-  const { x, y } = await aimShown(tabId, backendNodeId, "click");
-  const at = { x, y, button: "left", clickCount: 1 };
+async function click(tabId: string, backendNodeId: number, how: ClickHow = {}): Promise<void> {
+  const { button = "left", count = 1, modifiers: held = [], force } = how;
+  const verb = button === "right" ? "right-click" : count === 2 ? "double-click" : "click";
+  const { x, y } = await aimShown(tabId, backendNodeId, verb, force);
+  const modifiers = held.reduce((bits, m) => bits | (MODIFIERS[m] ?? 0), 0);
   await sendInput(tabId, "Input.dispatchMouseEvent", [
-    { type: "mouseMoved", x, y },
-    { type: "mousePressed", ...at },
-    { type: "mouseReleased", ...at },
+    { type: "mouseMoved", x, y, modifiers },
+    // A double click is two whole clicks, the second one counted 2.
+    ...Array.from({ length: count }, (_, i) => {
+      const at = { x, y, button, modifiers, clickCount: i + 1 };
+      return [
+        { type: "mousePressed", ...at },
+        { type: "mouseReleased", ...at },
+      ];
+    }).flat(),
   ]);
 }
 
@@ -1151,7 +1271,7 @@ export const TAKES_TEXT = `function () {
   if (tag === "textarea") return field();
   if (tag === "input") {
     const t = (this.type || "text").toLowerCase();
-    const none = ["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color", "hidden"];
+    const none = ["button", "submit", "reset", "checkbox", "radio", "file", "image", "hidden"];
     return none.includes(t) ? "an input of type " + t : field();
   }
   if (tag === "select") return "a <select>";
@@ -1161,12 +1281,40 @@ export const TAKES_TEXT = `function () {
   return "a <" + tag + ">" + (role ? " (role " + role + ")" : "") + " that isn't editable";
 }`;
 
-/** Picks a <select> option by value or label, firing the events frameworks listen for. */
-const CHOOSE_OPTION = `function (v) {
+/**
+ * In-page: sets an input whose value can't be typed as text (a date, a time, a
+ * colour, a range) as its picker would. "" when done, null for any other
+ * element, else why the browser wouldn't take the value. The prototype's
+ * setter, so React sees the change.
+ */
+const SET_PICKED = `function (v) {
+  const like = { date: "2026-12-31", time: "14:30", "datetime-local": "2026-12-31T14:30", month: "2026-12", week: "2026-W53", color: "#ff0000", range: "a number" };
+  if (this.localName !== "input" || !(this.type in like)) return null;
+  const was = this.value;
+  const set = (x) => Object.getOwnPropertyDescriptor(this.ownerDocument.defaultView.HTMLInputElement.prototype, "value").set.call(this, x);
+  set(v);
+  if (v && (this.type === "range" ? Number(this.value) !== Number(v) : this.type === "color" ? this.value !== v.toLowerCase() : !this.value)) {
+    const got = this.value;
+    set(was);
+    return "an input of type " + this.type + ", which doesn't take " + JSON.stringify(v) + (this.type === "range" ? " (nearest: " + got + ")" : " (write it like " + like[this.type] + ")");
+  }
+  this.dispatchEvent(new Event("input", { bubbles: true }));
+  this.dispatchEvent(new Event("change", { bubbles: true }));
+  return "";
+}`;
+
+/** Picks a <select>'s option by value or label (several, for a multiple one), firing the events frameworks listen for. */
+const CHOOSE_OPTION = `function (want) {
   const opts = [...(this.options || [])];
-  const o = opts.find((o) => o.value === v || o.label.trim() === v);
-  if (!o) return "No option " + JSON.stringify(v) + ". Options: " + opts.map((o) => o.label.trim()).join(", ");
-  this.value = o.value;
+  const picked = [];
+  for (const v of [].concat(want)) {
+    const o = opts.find((o) => o.value === v || o.label.trim() === v);
+    if (!o) return "No option " + JSON.stringify(v) + ". Options: " + opts.map((o) => o.label.trim()).join(", ");
+    picked.push(o);
+  }
+  if (this.multiple) for (const o of opts) o.selected = picked.includes(o);
+  else if (picked.length > 1) return "This <select> takes one option, not " + picked.length + ".";
+  else if (picked.length) this.value = picked[0].value;
   this.dispatchEvent(new Event("input", { bubbles: true }));
   this.dispatchEvent(new Event("change", { bubbles: true }));
   return "";
@@ -1216,7 +1364,12 @@ async function rethrowStale(
   action = "",
 ): Promise<never> {
   const msg = err instanceof Error ? err.message : String(err);
-  if (ref != null && /0x80070057|no node|could not find node/i.test(msg)) {
+  if (
+    ref != null &&
+    /0x80070057|no node|could not find node|layout object|content quads|not focusable|detached/i.test(
+      msg,
+    )
+  ) {
     const ids = to == null ? [ref] : [ref, to];
     const whys = await Promise.all(ids.map((id) => hiddenWhy(tab.id, id)));
     const hidden = whys.findIndex((w) => w && w !== "gone");
@@ -1317,10 +1470,19 @@ interface Step {
   ref: number | null;
   to: number | null;
   files: string[];
+  how?: ClickHow;
+  /** Options for a multiple <select> (`text` names one). */
+  values?: string[];
 }
 
+/** Clicks with a name of their own in `act`. */
+const CLICKS: Record<string, ClickHow> = {
+  click: {},
+  dblclick: { count: 2 },
+  rightclick: { button: "right" },
+};
 const ACTIONS = [
-  "click",
+  ...Object.keys(CLICKS),
   "hover",
   "drag",
   "type",
@@ -1352,6 +1514,7 @@ function parseStep(a: Args): Step {
     ref: noRef ? null : parseRef(a.ref),
     to: action === "drag" ? parseRef(a.to) : null,
     files: action === "upload" ? uploadPaths(a.files) : [],
+    how: CLICKS[action],
   };
 }
 
@@ -1386,8 +1549,8 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
     if (ref != null && ["type", "select", "press", "upload"].includes(action)) {
       await showMark(tab.id, ref, `agent: ${action === "press" ? `press ${text}` : action}`);
     }
-    if (action === "click") {
-      await click(tab.id, ref as number);
+    if (action in CLICKS) {
+      await click(tab.id, ref as number, st.how);
     } else if (action === "hover") {
       await hover(tab.id, ref as number);
     } else if (action === "drag") {
@@ -1395,13 +1558,17 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
     } else if (action === "back" || action === "forward") {
       await goHistory(tab.id, action);
     } else if (action === "type") {
-      await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
-      await callOn(tab.id, ref as number, SELECT_ALL);
-      // insertText replaces the selection; with nothing to insert, delete it.
-      if (text) await host.cdp(tab.id, "Input.insertText", { text });
-      else await pressKey(tab.id, "Backspace");
+      const not = await callOn(tab.id, ref as number, SET_PICKED, text);
+      if (not) throw new Error(`e${ref} is ${not}. Nothing was done.`);
+      if (not !== "") {
+        await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+        await callOn(tab.id, ref as number, SELECT_ALL);
+        // insertText replaces the selection; with nothing to insert, delete it.
+        if (text) await host.cdp(tab.id, "Input.insertText", { text });
+        else await pressKey(tab.id, "Backspace");
+      }
     } else if (action === "select") {
-      const err = await callOn(tab.id, ref as number, CHOOSE_OPTION, text);
+      const err = await callOn(tab.id, ref as number, CHOOSE_OPTION, st.values ?? text);
       if (err) throw new Error(String(err));
     } else if (action === "press") {
       if (ref != null) await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
@@ -1426,7 +1593,7 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
               ? `Attached ${files.map(baseName).join(", ")} to ${label}`
               : action === "back" || action === "forward"
                 ? `Went ${action}`
-                : `Clicked ${label}`;
+                : `${action === "dblclick" ? "Double-clicked" : action === "rightclick" ? "Right-clicked" : "Clicked"} ${label}`;
 }
 
 /** Per tab, refs the developer flagged: they can be elements the outline leaves out (a clickable div). */
@@ -1632,6 +1799,35 @@ function pageWrites(args: Args): string {
   return JSON.stringify({ last, list });
 }
 
+/** Why the tab shows the browser's own error page instead of a site ("ERR_CONNECTION_REFUSED"); "" when it doesn't. */
+async function loadFailure(tabId: string): Promise<string> {
+  const r = await host
+    .cdp<Evaluated>(tabId, "Runtime.evaluate", {
+      expression: `location.protocol === "chrome-error:" ? (/(?:ERR|DNS)_[A-Z0-9_]+|HTTP ERROR \\d+/.exec(document.body ? document.body.innerText : "") || ["the browser showed its error page"])[0] : ""`,
+      returnByValue: true,
+    })
+    .catch(() => null);
+  return typeof r?.result?.value === "string" ? r.result.value : "";
+}
+const serverHint = (url: string) => (isLoopbackUrl(url) ? " Is the dev server running?" : "");
+
+/**
+ * The status the page's own document came back with (null if it wasn't
+ * recorded: a cached page, a service worker). Throws when there was no
+ * response at all, as Playwright's goto does: a dead server is not a page.
+ */
+async function documentStatus(tabId: string, asked: string): Promise<number | null> {
+  const at = requestKey(host.tab(tabId)?.url || asked);
+  const row = host
+    .networkRows(tabId)
+    .filter((n) => n.resourceType === "document" && requestKey(n.url) === at)
+    .pop();
+  if (row) return row.statusCode;
+  const failed = await loadFailure(tabId);
+  if (failed) throw new Error(`Couldn't load ${asked}: ${failed}.${serverHint(asked)}`);
+  return null;
+}
+
 /** The URL `open` was asked for, scheme added; empty if none was given. */
 function openUrl(args: Args): string {
   const raw = typeof args.url === "string" ? args.url.trim() : "";
@@ -1662,6 +1858,8 @@ async function openTool(args: Args): Promise<string> {
   // A fresh page: report it whole, not as a diff against an old visit.
   snapshots.delete(view(tab));
   const lines = await consequences(tab, url);
+  const failed = await loadFailure(id);
+  if (failed) lines.unshift(`Couldn't load it: ${failed}.${serverHint(url)}`);
   // The header already says where the page is; "Navigated to" would only
   // echo a redirect or a trailing slash.
   return [
@@ -1768,7 +1966,7 @@ function socketDetail(s: SocketLog, now: number, all = false): string {
 }
 
 const lostLine = (e: ConsoleEntry) =>
-  `  ${statusOf(e.text)} ${e.url}${e.count > 1 ? ` ×${e.count}` : ""}`;
+  `  ${statusOf(e.text)} ${listUrl(e.url)}${e.count > 1 ? ` ×${e.count}` : ""}`;
 
 async function networkTool(args: Args): Promise<string> {
   const tab = tabOf(args);
@@ -2133,15 +2331,6 @@ export function cut(text: string, max: number): string {
     : text;
 }
 
-/**
- * What `eval` hands Runtime.evaluate. Code with a `return` is an async
- * function body; anything else is an expression (replMode allows top-level
- * `await` in it).
- */
-export function evalSource(code: string): string {
-  return /\breturn\b/.test(code) ? `(async () => {\n${code}\n})()` : code;
-}
-
 interface RemoteObject {
   type: string;
   subtype?: string;
@@ -2188,11 +2377,13 @@ async function evaluateIn(
           promiseObjectId: id,
           returnByValue: true,
         })
-      : host.cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
-          objectId: id,
-          functionDeclaration: "function () { return this; }",
-          returnByValue: true,
-        });
+      : r.result.type === "function"
+        ? r
+        : host.cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
+            objectId: id,
+            functionDeclaration: "function () { return this; }",
+            returnByValue: true,
+          });
   };
   return Promise.race([orDialog(tabId, call()), sleep(EVAL_TIMEOUT).then(() => null)]).finally(
     () => {
@@ -2210,7 +2401,20 @@ async function evalTool(args: Args): Promise<string> {
   if (!code)
     throw new Error("Pass code: a JS expression, or a function body that returns a value.");
   await showTab(tab);
-  const r = await evaluateIn(tab.id, evalSource(code));
+  // As it is first (replMode allows top-level `await`). A `return` outside any
+  // function doesn't even compile, so nothing ran: it's a function body then.
+  // Searching the code for "return" instead took `(() => { return 1 })()` for one.
+  let r = await evaluateIn(tab.id, code);
+  if (
+    r &&
+    r !== DIALOG &&
+    /Illegal return/.test(r.exceptionDetails?.exception?.description ?? "")
+  ) {
+    r = await evaluateIn(tab.id, `(async () => {\n${code}\n})()`);
+  } else if (r && r !== DIALOG && !r.exceptionDetails && r.result.type === "function") {
+    // `() => document.title`, as Playwright's evaluate takes it.
+    r = await evaluateIn(tab.id, `(${code.replace(/;\s*$/, "")})()`);
+  }
   if (r === DIALOG) return `${header(tab)}\n${dialogNote(tab.id)}`;
   if (r === null) {
     throw new Error(`No value after ${EVAL_TIMEOUT / 1000}s (a promise that never settles?).`);
@@ -2247,7 +2451,9 @@ async function gotoNewTab(args: Args): Promise<string> {
   await sleep(150);
   const unsettled = await settle(id);
   const now = host.tab(id)?.url ?? url;
-  return JSON.stringify({ url: now, unsettled, dialog: dialogs.get(id) ?? null });
+  const dialog = dialogs.get(id) ?? null;
+  const status = dialog ? null : await documentStatus(id, url);
+  return JSON.stringify({ url: now, status, unsettled, dialog });
 }
 
 /** How long a `page` action waits for its selector to match (Playwright's auto-wait, shorter). */
@@ -2268,10 +2474,15 @@ async function pageHint(tabId: string): Promise<string> {
 }
 
 /** The element a `page` action names, as a ref; waits for it to appear. */
-async function findRef(tab: Tab, sel: string, nth: number | null): Promise<number> {
+async function findRef(
+  tab: Tab,
+  sel: string,
+  nth: number | null,
+  timeout = FIND_TIMEOUT,
+): Promise<number> {
   const start = Date.now();
   let why = "none:0";
-  while (Date.now() - start < FIND_TIMEOUT) {
+  while (Date.now() - start < timeout) {
     if (dialogs.has(tab.id)) throw new Error(dialogNote(tab.id) ?? "A dialog is open.");
     let r: Evaluated;
     try {
@@ -2301,6 +2512,64 @@ async function findRef(tab: Tab, sel: string, nth: number | null): Promise<numbe
     await sleep(100);
   }
   throw new Error(findError(sel, why) + (why.startsWith("none") ? await pageHint(tab.id) : ""));
+}
+
+/** In-page: "" when the element can take input now, else "hidden (why)", "disabled" or "gone". */
+const NOT_READY = `function (o) {
+  const h = o.seen ? (${HIDDEN}).call(this) : "";
+  if (h === "gone") return h;
+  if (h) return "hidden (" + h + ")";
+  return o.enabled && (this.matches(":disabled") || this.closest('[aria-disabled="true"]')) ? "disabled" : "";
+}`;
+/** How long an element that's there may stay hidden or disabled, and one that's covered or missing an option may stay so. */
+const READY_TIMEOUT = 5000;
+const CLEAR_TIMEOUT = 3000;
+
+/**
+ * Finds the element and runs `act` on it once it can take the action, as
+ * Playwright does: a button that's still disabled, a dialog fading in, an
+ * overlay fading out or a list being redrawn is waited for, not failed on
+ * (or clicked while disabled, which does nothing and looks like success).
+ */
+async function whenReady(
+  tab: Tab,
+  sel: string,
+  nth: number | null,
+  action: string,
+  timeout: number | undefined,
+  force: boolean,
+  act: (ref: number) => Promise<void>,
+): Promise<void> {
+  const start = Date.now();
+  const past = (limit: number) => Date.now() - start >= (timeout ?? limit);
+  // A file input or a native select behind a styled one is hidden for good, and works.
+  const need = {
+    seen: !force && ["click", "hover", "type", "drag"].includes(action),
+    enabled: !force && ["click", "type", "select"].includes(action),
+  };
+  for (;;) {
+    const ref = await findRef(tab, sel, nth, timeout);
+    const why = await callOn(tab.id, ref, NOT_READY, need).then(
+      (v) => (typeof v === "string" ? v : ""),
+      () => "gone",
+    );
+    if (!why) {
+      try {
+        return await act(ref);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const mayPass = /^Stale ref| is covered by |^No option |^e\d+ is hidden/.test(msg);
+        if (!mayPass || past(CLEAR_TIMEOUT)) throw err;
+      }
+    } else if (past(READY_TIMEOUT)) {
+      throw new Error(
+        why === "gone"
+          ? `${JSON.stringify(sel)} is replaced by the page faster than it can be used. Nothing was done.`
+          : `${JSON.stringify(sel)} is ${why} and stayed that way. Nothing was done.`,
+      );
+    }
+    await sleep(100);
+  }
 }
 
 const PAGE_ACTIONS = [
@@ -2358,19 +2627,29 @@ async function pageTool(args: Args): Promise<string> {
       const text = typeof args.text === "string" ? args.text : "";
       const sel = args.selector == null ? null : parseSelector(args.selector);
       const nth = typeof args.nth === "number" ? args.nth : null;
-      const ref = sel == null ? null : await findRef(tab, sel, nth);
-      if (ref == null && !PAGE_NO_TARGET.includes(action)) {
+      const timeout =
+        typeof args.timeout === "number" && args.timeout > 0
+          ? Math.min(args.timeout, 60_000)
+          : undefined;
+      if (sel == null && !PAGE_NO_TARGET.includes(action)) {
         throw new Error(`${action} needs a selector.`);
       }
       if (action === "insert") {
-        // Playwright's type()/keyboard.type(): adds to what's there, one
-        // character (one input event) at a time, `delay` ms apart, so a
-        // search box's per-keystroke requests race as they do for a person.
-        if (ref != null) await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+        // Playwright's type()/keyboard.type(): adds to what's there, one key
+        // at a time, `delay` ms apart, so a search box's per-keystroke
+        // requests race as they do for a person, and handlers on keydown or
+        // keyup (code boxes that jump ahead, terminals) see each key.
+        if (sel != null) {
+          const ref = await findRef(tab, sel, nth, timeout);
+          await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+        }
         const delay = Math.min(Math.max(Number(args.delay) || 0, 0), 1000);
         for (const ch of text) {
-          const r = await orDialog(tab.id, host.cdp(tab.id, "Input.insertText", { text: ch }));
-          if (r === DIALOG) break;
+          if (ch === "\n") await pressKey(tab.id, "Enter");
+          else if (keyFor(ch)) await pressKey(tab.id, ch);
+          // Not on a keyboard (é, 日, 🙂): typed as an input method would.
+          else await orDialog(tab.id, host.cdp(tab.id, "Input.insertText", { text: ch }));
+          if (dialogs.has(tab.id)) break;
           if (delay) await sleep(delay);
         }
       } else {
@@ -2383,8 +2662,20 @@ async function pageTool(args: Args): Promise<string> {
               )
             : null;
         const files = action === "upload" ? uploadPaths(args.files) : [];
-        const step = { action, text, ref, to, files };
-        await doStep(tab, step, () => (sel ? JSON.stringify(sel) : ""));
+        const strings = (v: unknown) =>
+          Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined;
+        const how: ClickHow = {
+          button: typeof args.button === "string" ? args.button : undefined,
+          count: args.clickCount === 2 ? 2 : args.clickCount === 3 ? 3 : 1,
+          modifiers: strings(args.modifiers),
+          force: args.force === true,
+        };
+        const step = { action, text, to, files, how, values: strings(args.values) };
+        const act = async (ref: number | null) => {
+          await doStep(tab, { ...step, ref }, () => (sel ? JSON.stringify(sel) : ""));
+        };
+        if (sel == null) await act(null);
+        else await whenReady(tab, sel, nth, action, timeout, !!how.force, act);
       }
       if (!dialogs.has(tab.id)) await settle(tab.id);
       return out({ dialog: dialogNow() });
@@ -2437,7 +2728,9 @@ async function pageTool(args: Args): Promise<string> {
         throw new Error(`Unknown mouse action "${String(args.kind)}".`);
       }
       await sendInput(tab.id, "Input.dispatchMouseEvent", events);
-      if (!dialogs.has(tab.id)) await settle(tab.id);
+      // Moving changes little and comes in dozens (a drag, a drawing): a frame is enough.
+      if (args.kind === "move" || args.kind === "down") await sleep(20);
+      else if (!dialogs.has(tab.id)) await settle(tab.id);
       return out({ dialog: dialogNow() });
     }
     case "eval": {
@@ -2521,7 +2814,8 @@ async function pageTool(args: Args): Promise<string> {
       await sleep(150);
       const unsettled = await settle(tab.id);
       const now = host.tab(tab.id)?.url ?? url;
-      return out({ url: now, unsettled, dialog: dialogNow() });
+      const status = dialogNow() ? null : await documentStatus(tab.id, url);
+      return out({ url: now, status, unsettled, dialog: dialogNow() });
     }
     case "reload": {
       await showTab(tab);
@@ -2550,8 +2844,36 @@ async function pageTool(args: Args): Promise<string> {
       const t = host.tab(tab.id) ?? tab;
       return out({ url: t.url, title: t.title, tab: shortId(t), dialog: dialogNow() });
     }
-    case "problems":
-      return out({ lines: newProblems(tab) });
+    case "problems": {
+      const since = typeof args.since === "number" ? args.since : Number.POSITIVE_INFINITY;
+      return out({
+        lines: [...downloadLines(host.downloads(), tab.id, since), ...newProblems(tab)],
+      });
+    }
+    case "console": {
+      // page.on("console") and page.on("pageerror"): everything kept, oldest first.
+      const order = (e: ConsoleEntry) => Number(e.id.slice(4)) || 0;
+      const list = [...host.consoleEntries(tab.id), ...host.consoleLogs(tab.id)]
+        .sort((a, b) => order(a) - order(b))
+        .map(({ id, level, source, text: said, url, line, count }) => ({
+          id,
+          level,
+          source,
+          text: said,
+          url,
+          line,
+          count,
+        }));
+      return out({ list });
+    }
+    case "downloads": {
+      const since = Number(args.since) || 0;
+      const list = host
+        .downloads()
+        .filter((d) => d.tabId === tab.id && d.startedAt >= since)
+        .reverse();
+      return out({ list });
+    }
     case "hint":
       return out({ hint: await pageHint(tab.id) });
     default:

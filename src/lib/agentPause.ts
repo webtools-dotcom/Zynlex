@@ -38,9 +38,17 @@ export function actsOnPage(tool: string, args: Record<string, unknown>): boolean
       return !!args.reload;
     // The script tool's primitives: reading state and errors isn't acting.
     case "page":
-      return !["state", "problems", "cookies", "responses", "body", "writes", "unsize"].includes(
-        String(args.op),
-      );
+      return ![
+        "state",
+        "problems",
+        "cookies",
+        "responses",
+        "body",
+        "writes",
+        "unsize",
+        "console",
+        "downloads",
+      ].includes(String(args.op));
     case "mock":
       return args.action !== "list";
     case "tabs":

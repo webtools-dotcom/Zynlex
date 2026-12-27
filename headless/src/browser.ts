@@ -17,6 +17,7 @@ const CANDIDATES: Record<string, string[]> = {
     "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
     "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
     `${process.env.LOCALAPPDATA ?? ""}\\Google\\Chrome\\Application\\chrome.exe`,
+    "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
   ],
   linux: [
     "/usr/bin/google-chrome",
@@ -25,11 +26,14 @@ const CANDIDATES: Record<string, string[]> = {
     "/usr/bin/chromium-browser",
     "/snap/bin/chromium",
     "/usr/bin/microsoft-edge",
+    "/usr/bin/brave-browser",
   ],
   darwin: [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    `${process.env.HOME ?? ""}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`,
   ],
 };
 
@@ -43,7 +47,7 @@ function findBrowser(explicit?: string): string {
   const hit = (CANDIDATES[process.platform] ?? []).find((p) => p && existsSync(p));
   if (!hit) {
     throw new Error(
-      "No Chrome, Edge or Chromium found. Install one, or pass --browser <path> (or set ZYNLEX_BROWSER).",
+      "No Chrome, Edge, Brave or Chromium found. Install one, or pass --browser <path> (or set ZYNLEX_BROWSER).",
     );
   }
   return hit;
@@ -59,6 +63,8 @@ export interface Connection {
     sessionId?: string,
   ): Promise<T>;
   onEvent(listener: (e: CdpEvent) => void): () => void;
+  /** A page crashed: its calls will never be answered, so they fail now. */
+  drop(sessionId: string, why: string): void;
   close(): Promise<void>;
   /** True once the browser has gone (exited, crashed, disconnected). */
   readonly closed: boolean;
@@ -66,7 +72,10 @@ export interface Connection {
 
 class Wire implements Connection {
   private id = 0;
-  private pending = new Map<number, { res: (v: never) => void; rej: (e: Error) => void }>();
+  private pending = new Map<
+    number,
+    { res: (v: never) => void; rej: (e: Error) => void; sessionId?: string }
+  >();
   private listeners = new Set<(e: CdpEvent) => void>();
   closed = false;
 
@@ -99,11 +108,19 @@ class Wire implements Connection {
     this.pending.clear();
   }
 
+  drop(sessionId: string, why: string): void {
+    for (const [id, p] of this.pending) {
+      if (p.sessionId !== sessionId) continue;
+      this.pending.delete(id);
+      p.rej(new Error(why));
+    }
+  }
+
   send<T>(method: string, params: object = {}, sessionId?: string): Promise<T> {
     if (this.closed) return Promise.reject(new Error("The browser has closed."));
     const id = ++this.id;
     return new Promise<T>((res, rej) => {
-      this.pending.set(id, { res: res as (v: never) => void, rej });
+      this.pending.set(id, { res: res as (v: never) => void, rej, sessionId });
       this.write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   }
@@ -147,6 +164,8 @@ export function launch(opts: LaunchOptions = {}): Connection {
     ...(opts.headed ? [] : ["--headless=new", "--hide-scrollbars", "--mute-audio"]),
     // CI containers run as root, where Chromium's sandbox can't start.
     ...(process.platform === "linux" && process.getuid?.() === 0 ? ["--no-sandbox"] : []),
+    // Docker gives /dev/shm 64 MB; a bigger page crashes its tab there.
+    ...(process.platform === "linux" ? ["--disable-dev-shm-usage"] : []),
     "about:blank",
   ];
   const proc: ChildProcess = spawn(exe, args, {
@@ -212,6 +231,7 @@ export async function attach(endpoint: string): Promise<Connection> {
   return {
     send: (m, p, s) => wire.send(m, p, s),
     onEvent: (l) => wire.onEvent(l),
+    drop: (s, why) => wire.drop(s, why),
     close: async () => ws.close(),
     get closed() {
       return wire.closed;

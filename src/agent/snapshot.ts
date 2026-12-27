@@ -39,6 +39,17 @@ export const INTERACTIVE = new Set([
   "menuitemradio",
   "treeitem",
 ]);
+/**
+ * Native inputs CDP gives their own roles, as an agent names them. Shown as one
+ * line: their insides (a date's month, day and year spinners) can't be typed into.
+ */
+const NATIVE: Record<string, string> = {
+  Date: "date",
+  DateTime: "datetime",
+  InputTime: "time",
+  ColorWell: "color",
+  DisclosureTriangle: "summary",
+};
 /** Shown for orientation, only when they contain something actionable (headings always). */
 const LANDMARKS = new Set([
   "main",
@@ -115,8 +126,11 @@ export function mergeFrames(main: AXNode[], frames: FrameTrees): AXNode[] {
 function describe(n: AXNode, role: string, text: string): string {
   const parts = [role];
   if (text) parts.push(`"${clip(text)}"`);
-  if (INTERACTIVE.has(role) && n.backendDOMNodeId != null) parts.push(`[e${n.backendDOMNodeId}]`);
-  if (HAS_VALUE.has(role)) parts.push(`value="${clip(str(n.value?.value))}"`);
+  const native = Object.values(NATIVE).includes(role);
+  if ((native || INTERACTIVE.has(role)) && n.backendDOMNodeId != null)
+    parts.push(`[e${n.backendDOMNodeId}]`);
+  if (HAS_VALUE.has(role) || (native && role !== "summary"))
+    parts.push(`value="${clip(str(n.value?.value))}"`);
   for (const p of n.properties ?? []) {
     const v = p.value.value;
     if (STATES.includes(p.name) && v !== false && v !== "false" && v != null) {
@@ -166,6 +180,7 @@ export function formatSnapshot(
     // ListMarker is a list's bullet or number: pure noise in a diff.
     if (n.ignored || role === "InlineTextBox" || role === "ListMarker") return kids(depth);
 
+    if (NATIVE[role]) return [pad + describe(n, NATIVE[role], name)];
     if (INTERACTIVE.has(role)) {
       // A button's or link's text is its name; walking in would repeat it.
       const inner = role === "button" || role === "link" ? [] : kids(depth + 1);
