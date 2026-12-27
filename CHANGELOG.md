@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Agent `script` has `expect`, with the usual checks (`toBeVisible`, `toHaveText`, `toHaveURL`, `toHaveCount`, `toBe`, `.not` and so on), and also `page.on('console' | 'pageerror' | 'request' | 'response')`, `waitForEvent('download')`, `locator.filter({ has, hasNot, hasNotText })`, `.or()`, `.and()`, regular expressions for text, heading levels, and options on every action (`button`, `modifiers`, `clickCount`, `force`).
+- Agents can work inside iframes from another site, such as Stripe's card form: `frameLocator()` and `page.frames()` in a `script`, and refs in `snapshot` when the frame has a form or runs on your machine. In the app the frame's site has to be one agents may use, like any page.
 - Agent `snapshot`: cards and rows with a click handler but no role are listed as `clickable "…" [e12]`. They were plain text the agent had no way to click.
 - Agent `act`: `dblclick` and `rightclick`.
 - Agent `screenshot` returns the picture itself, which saves the agent a turn to read the file.
@@ -24,7 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The agent's tool list, sent with every turn, is 13% shorter.
 - Pages that never go quiet (a clock, polling, ads) no longer hold the agent up: three clicks on a page with a ticking clock take 7 s instead of 42 s.
 - A page that couldn't load says why (connection refused, unknown host) and asks if the dev server is running.
-- A script that needs an iframe from another site is told at once that it can't be reached, instead of failing after 10 s with "No element matches".
 
 ### Fixed
 

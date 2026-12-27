@@ -325,8 +325,8 @@ Playwright does.
 A selector that matches nothing fails with the page's visible controls
 (`input#new-task placeholder="What needs doing?" label="New task"; button#add "Add"`),
 so the next try is right instead of a snapshot. `frameLocator()`,
-`locator.contentFrame()` and `page.frames()` reach same-origin iframes (a `frame`
-step into the iframe's document). `reload`, and `goto` to the page the tab is
+`locator.contentFrame()` and `page.frames()` reach iframes (a `frame` step into
+the iframe's document; for one from another site see [Iframes](#iframes)). `reload`, and `goto` to the page the tab is
 already on, reload past the cache: after an edit, the old script must not run.
 A script without `goto` runs on the tab as it is, so a half-filled form or
 state kept in memory survives; the tool description tells agents so.
@@ -584,7 +584,7 @@ shared: an emulated viewport, an open dialog, the developer's flags (each
 flag is delivered once, to whichever agent calls first).
 
 Ceilings: canvas UIs expose nothing to the AX tree (use `screenshot`);
-cross-origin iframes aren't walked (a `script` that reaches for one is told so); a snapshot over 300 lines spills to a
+a snapshot over 300 lines spills to a
 file (see Large output).
 
 `screenshot ref=e12` scrolls the element into view, takes the box around its
@@ -618,9 +618,29 @@ and `scrollIntoViewIfNeeded` take them unchanged. Content quads of a
 same-process frame are already in the top page's viewport, which is what
 `Input.dispatchMouseEvent` wants; the covered-element hit test subtracts each
 enclosing frame's content-box offset before `elementFromPoint`, which works
-in the frame's own coordinates. A cross-origin frame (or one whose tree can't
-be read, e.g. out-of-process) is listed with its title and not walked. The
-settle rule's DOM-stillness probe watches the top document only.
+in the frame's own coordinates. The settle
+rule's DOM-stillness probe watches the top document only.
+
+**From another site** ([frames.ts](../src/agent/frames.ts)). Page scripts can't
+look inside these, and most run in another process, so the engine attaches to
+the frame (`Target.attachToTarget` with its frame id, which gives a CDP
+session; on the desktop, `CallDevToolsProtocolMethodForSession`). A frame that
+shares the process, such as another localhost port, has no target of its own
+and is reached through its document node. Each entered frame gets a number, and
+its refs carry it (`e3000000012` is node 12 of frame 3): `cdp()` reads it back
+and sends the call to the right session, and boxes are moved by where the
+frame lies on the page. The hit test runs in the frame, then on the iframe
+element around it, so something over the frame is still noticed. A selector
+that leads into such a frame stops there (`zynlex-frame:`), and `across` goes
+on with the rest of it inside.
+
+- The frame's address must be in the agent's scope, checked on every entry. A
+  page in scope could otherwise embed any site and read it with your logins.
+  To let agents into a sandbox widget in the app, add its origin as a staging
+  environment with **agent** ticked.
+- `snapshot` walks one only if it holds a form field or runs on this machine;
+  ads, videos and maps stay one line: `(cross-origin, not shown)`.
+- Errors logged inside one aren't in `errors`.
 
 ### Tabs and popups
 

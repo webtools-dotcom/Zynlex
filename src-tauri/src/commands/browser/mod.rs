@@ -72,9 +72,17 @@ pub(crate) fn cdp(
 }
 
 /// DevTools protocol call that waits for CDP's reply and returns its JSON.
-async fn cdp_result(wv: &tauri::Webview, method: &str, params: String) -> Result<String, String> {
+/// `session` is a frame's own CDP session (from `Target.attachToTarget`), for
+/// iframes from another site, which live in another process.
+async fn cdp_result(
+    wv: &tauri::Webview,
+    method: &str,
+    params: String,
+    session: Option<String>,
+) -> Result<String, String> {
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
-    use windows_core::HSTRING;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_11;
+    use windows_core::{Interface, HSTRING};
     let (tx, rx) = tokio::sync::oneshot::channel();
     let method = method.to_string();
     let err_method = method.clone();
@@ -85,11 +93,19 @@ async fn cdp_result(wv: &tauri::Webview, method: &str, params: String) -> Result
                 Ok(())
             },
         ));
-        let _ = core.CallDevToolsProtocolMethod(
-            &HSTRING::from(err_method.as_str()),
-            &HSTRING::from(params),
-            &handler,
-        );
+        let method = HSTRING::from(err_method.as_str());
+        let params = HSTRING::from(params);
+        let _ = match session {
+            None => core.CallDevToolsProtocolMethod(&method, &params, &handler),
+            Some(s) => core.cast::<ICoreWebView2_11>().and_then(|core| {
+                core.CallDevToolsProtocolMethodForSession(
+                    &HSTRING::from(s),
+                    &method,
+                    &params,
+                    &handler,
+                )
+            }),
+        };
     })?;
     rx.await.map_err(|_| "CDP: no reply".to_string())?
 }
@@ -103,9 +119,10 @@ pub async fn browser_cdp(
     tab_id: String,
     method: String,
     params: String,
+    session: Option<String>,
 ) -> Result<String, String> {
     let wv = find_tab_webview(&app, &webview_label_for_tab(&tab_id)).ok_or("tab not loaded")?;
-    cdp_result(&wv, &method, params).await
+    cdp_result(&wv, &method, params, session).await
 }
 
 // ─── Injected Scripts ────────────────────────────────────────────────
@@ -842,9 +859,10 @@ pub async fn browser_capture_screenshot(
         })
         .to_string()
     } else if full {
-        let metrics: serde_json::Value =
-            serde_json::from_str(&cdp_result(&wv, "Page.getLayoutMetrics", "{}".into()).await?)
-                .map_err(|e| format!("screenshot: {e}"))?;
+        let metrics: serde_json::Value = serde_json::from_str(
+            &cdp_result(&wv, "Page.getLayoutMetrics", "{}".into(), None).await?,
+        )
+        .map_err(|e| format!("screenshot: {e}"))?;
         let size = &metrics["cssContentSize"];
         let w = size["width"].as_f64().unwrap_or(0.0).ceil();
         let h = size["height"].as_f64().unwrap_or(0.0).ceil().min(16384.0);
@@ -857,7 +875,7 @@ pub async fn browser_capture_screenshot(
     } else {
         r#"{"format":"png"}"#.into()
     };
-    let json = cdp_result(&wv, "Page.captureScreenshot", params).await?;
+    let json = cdp_result(&wv, "Page.captureScreenshot", params, None).await?;
     let data = serde_json::from_str::<serde_json::Value>(&json)
         .ok()
         .and_then(|v| v["data"].as_str().map(str::to_owned))

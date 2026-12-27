@@ -635,11 +635,13 @@ export async function tabCdp<T = Record<string, unknown>>(
   tabId: string,
   method: string,
   params: object = {},
+  session?: string,
 ): Promise<T> {
   const json = await invoke<string>("browser_cdp", {
     tabId,
     method,
     params: JSON.stringify(params),
+    session,
   });
   return JSON.parse(json) as T;
 }

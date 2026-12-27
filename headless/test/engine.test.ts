@@ -280,6 +280,28 @@ describe("headless engine", () => {
     expect(text).toMatch(/Downloaded file\.csv to/);
   });
 
+  it("works in an iframe from another site: scripts, refs and what covers it", async () => {
+    // Same server, other name: Chromium puts it in another process.
+    const far = app.url.includes("127.0.0.1")
+      ? app.url.replace("127.0.0.1", "localhost")
+      : app.url.replace("localhost", "127.0.0.1");
+    const embed = `await page.goto('${app.url}hard'); await page.evaluate((src) => { document.body.innerHTML = '<div style="height:900px"></div><iframe id="far" style="border:9px solid;padding:5px" width="500" height="600" src="' + src + '"></iframe>'; }, '${far}'); const f = page.frameLocator('#far');`;
+    const [ok, said] = await script(`${embed}
+      await f.getByLabel('Comment').fill('hello');
+      await f.locator('#post').click();
+      await expect(f.locator('#clicked')).toHaveText(/\\d+,\\d+/);
+      return await f.locator('li').textContent();`);
+    expect(said).toMatch(/^Anna: hi/);
+    expect(ok).toBe(true);
+    const page = await call("snapshot", {});
+    const box = /textbox "Comment" \[(e\d+)\]/.exec(page)?.[1];
+    expect(await call("act", { action: "type", ref: box, text: "by ref" })).toContain("by ref");
+    const [, veiled] = await script(`${embed}
+      await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<div id="veil" style="position:fixed;inset:0"></div>'); });
+      await f.locator('#post').click({ timeout: 500 });`);
+    expect(veiled).toMatch(/covered by div#veil/);
+  });
+
   it("says a page failed to load, and with which status", async () => {
     const [, broken] = await script(`return (await page.goto('${app.url}500')).status()`);
     expect(broken).toMatch(/^500/);

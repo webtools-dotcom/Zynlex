@@ -535,7 +535,7 @@ const __fnExpr = (fn, arg) =>
 
 /**
  * The selector methods of a page or a frame: `prefix` scopes every selector
- * ("" for the page, "<iframe selector> >> frame >> " inside a same-origin frame).
+ * ("" for the page, "<iframe selector> >> frame >> " inside a frame).
  */
 function __scope(prefix) {
   const L = (sel) => (sel instanceof Locator ? sel : new Locator(prefix + sel));
@@ -592,18 +592,21 @@ function __scope(prefix) {
   };
 }
 
-/** A same-origin iframe: frameLocator(), locator.contentFrame() and page.frames() entries. */
+/** An iframe: frameLocator(), locator.contentFrame() and page.frames() entries. */
 function __frame(prefix, info = {}) {
   const frame = __scope(prefix);
   // The iframe element itself: the prefix without its trailing " >> frame >> ".
   const el = prefix.slice(0, -" >> frame >> ".length);
   const inFrame = (body) =>
     __op("eval", {
-      expression: `(() => { const f = __zq(${__q(el)})[0]; if (!f || !f.contentWindow) throw new Error("No frame matches " + ${__q(el)}); return f.contentWindow.eval(${__q(body)}); })()`,
+      expression: `(() => { const d = __zq(${__q(`${el} >> frame`)})[0]; if (!d) throw new Error("No frame matches " + ${__q(el)}); return d.defaultView.eval(${__q(body)}); })()`,
     }).value;
   return Object.assign(frame, {
     url: () => info.url ?? inFrame("location.href"),
     name: () => info.name ?? "",
+    first: () => frame.nth(0),
+    last: () => frame.nth(-1),
+    nth: (i) => __frame(`${el} >> nth=${i} >> frame >> `),
     async evaluate(fn, arg) {
       return inFrame(__fnExpr(fn, arg));
     },
@@ -698,11 +701,11 @@ const page = Object.assign(__scope(""), {
   async evaluate(fn, arg) {
     return __op("eval", { expression: __fnExpr(fn, arg) }).value;
   },
-  /** The page, then each same-origin iframe (cross-origin ones are skipped). */
+  /** The page, then each iframe. */
   frames() {
     const list = __op("eval", {
       expression:
-        "[...document.querySelectorAll('iframe')].map((f) => { try { return f.contentDocument ? { url: f.contentWindow.location.href, name: f.name } : null; } catch { return null; } })",
+        "[...document.querySelectorAll('iframe')].map((f) => ({ url: f.contentDocument ? f.contentWindow.location.href : f.src, name: f.name }))",
     }).value;
     const frames = [];
     list.forEach((f, i) => {

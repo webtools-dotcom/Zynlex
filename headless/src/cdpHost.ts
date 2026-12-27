@@ -207,10 +207,14 @@ export class CdpHost implements Host {
     id: string,
     method: string,
     params: object = {},
+    session?: string,
   ): Promise<T> {
     const s = this.tabsById.get(id);
     if (!s) throw new Error(`No tab ${id}.`);
     await s.ready;
+    // Frames are attached to from the browser's own session, as tabs are.
+    if (method === "Target.attachToTarget") return this.conn.send<T>(method, params);
+    if (session) return this.conn.send<T>(method, params, session);
     return this.cdpNow<T>(s, method, params);
   }
 
@@ -588,6 +592,12 @@ export class CdpHost implements Host {
     if (method === "Target.targetDestroyed") {
       const s = this.byTarget.get(String(p.targetId));
       if (s) this.forget(s);
+      return;
+    }
+    if (method === "Target.detachedFromTarget") {
+      // A frame went away: what was asked of it gets no reply.
+      const id = String(p.sessionId);
+      if (!this.bySession.has(id)) this.conn.drop(id, "No node: that frame is gone.");
       return;
     }
     if (method === "Browser.downloadWillBegin" || method === "Browser.downloadProgress") {

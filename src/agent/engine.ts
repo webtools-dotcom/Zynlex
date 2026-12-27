@@ -18,6 +18,7 @@ import {
   statusOf,
   tabProblems,
 } from "@/agent/errorGroups";
+import { FrameRefused, frameOf, frameRouter } from "@/agent/frames";
 import type { Host, HostTab } from "@/agent/host";
 import {
   clipRect,
@@ -34,7 +35,7 @@ import {
   popupMark,
   takePopups,
 } from "@/agent/popups";
-import { findError, findExpression, HINT, parseSelector, QUERY } from "@/agent/query";
+import { findError, findExpression, HINT, parseSelector } from "@/agent/query";
 import {
   type AXNode,
   diffSnapshot,
@@ -70,6 +71,15 @@ let host: Host;
 export function setHost(h: Host): void {
   host = h;
 }
+
+/** Every CDP call goes through `cdp`, which finds the frame it's about (src/agent/frames.ts). */
+const {
+  cdp,
+  across,
+  ownerRef,
+  origin: frameOrigin,
+  enter: enterFrame,
+} = frameRouter(() => host);
 
 type Args = Record<string, unknown>;
 
@@ -435,7 +445,7 @@ async function settle(tabId: string): Promise<string | null> {
     try {
       const r = await orDialog(
         tabId,
-        host.cdp<{ result: { value?: typeof state } }>(tabId, "Runtime.evaluate", {
+        cdp<{ result: { value?: typeof state } }>(tabId, "Runtime.evaluate", {
           expression: QUIET_PROBE,
           returnByValue: true,
         }),
@@ -492,7 +502,7 @@ async function showTab(tab: Tab): Promise<void> {
   await host.bringToFront(tab);
   for (let i = 0; i < 50; i++) {
     try {
-      await host.cdp(tab.id, "Runtime.evaluate", { expression: "1" });
+      await cdp(tab.id, "Runtime.evaluate", { expression: "1" });
       return;
     } catch {
       await sleep(100);
@@ -540,10 +550,14 @@ class Snapshots extends Map<string, Seen> {
 }
 const snapshots = new Snapshots();
 
-async function frameAX(tabId: string, frameId?: string): Promise<AXNode[]> {
+async function frameAX(tabId: string, frameId?: string, frame = 0): Promise<AXNode[]> {
   const params = frameId ? { frameId } : {};
-  return (await host.cdp<{ nodes: AXNode[] }>(tabId, "Accessibility.getFullAXTree", params)).nodes;
+  const r = await cdp<{ nodes: AXNode[] }>(tabId, "Accessibility.getFullAXTree", params, frame);
+  return r.nodes;
 }
+
+/** What makes a frame from another site worth its lines: a form to fill in. Ads, videos and maps have none. */
+const FIELD = /^(textbox|searchbox|combobox|spinbutton|checkbox|radio)$/;
 
 interface FrameTree {
   frame: { id: string; securityOrigin?: string };
@@ -573,26 +587,26 @@ async function clickableRefs(tabId: string): Promise<Map<number, string>> {
   const refs = new Map<number, string>();
   const objectGroup = "zynlex-clickable";
   try {
-    const { result } = await host.cdp<{ result: { objectId?: string; description?: string } }>(
+    const { result } = await cdp<{ result: { objectId?: string; description?: string } }>(
       tabId,
       "Runtime.evaluate",
       { expression: CLICKABLE, objectGroup },
     );
     if (!result.objectId || result.description === "Array(0)") return refs;
-    const names = await host.cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
+    const names = await cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
       objectId: result.objectId,
       functionDeclaration:
         "function () { return this.map((e) => (e.innerText?.trim() || e.ariaLabel || e.title || e.alt).slice(0, 200)); }",
       returnByValue: true,
     });
-    const { result: props } = await host.cdp<{
+    const { result: props } = await cdp<{
       result: { name: string; value?: { objectId?: string } }[];
     }>(tabId, "Runtime.getProperties", { objectId: result.objectId, ownProperties: true });
     await Promise.all(
       props.map(async (p) => {
         const text = (names.result.value as string[])[Number(p.name)];
         if (!text || !p.value?.objectId) return;
-        const { node } = await host.cdp<{ node: { backendNodeId: number } }>(
+        const { node } = await cdp<{ node: { backendNodeId: number } }>(
           tabId,
           "DOM.describeNode",
           { objectId: p.value.objectId },
@@ -600,7 +614,7 @@ async function clickableRefs(tabId: string): Promise<Map<number, string>> {
         refs.set(node.backendNodeId, text);
       }),
     );
-    host.cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+    cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
   } catch {
     // The page went away meanwhile, or answers nothing: the tree alone will do.
   }
@@ -612,15 +626,15 @@ const MAX_FRAMES = 20;
 
 /**
  * The page's tree with its same-origin iframes' trees nested in (CDP gives one
- * tree per frame). Costs nothing extra on a page without iframes. Cross-origin
- * frames, and any frame whose tree can't be read (an out-of-process frame
- * isn't this target's), are marked rather than walked.
+ * tree per frame), and those from another site that hold a form (a card field,
+ * a sign-in) or run on this machine. Costs nothing extra on a page without
+ * iframes. Any other is marked rather than walked.
  */
 async function axTree(tabId: string): Promise<AXNode[]> {
   const [tree, clickable] = await Promise.all([frameAX(tabId), clickableRefs(tabId)]);
   const main = markClickable(tree, clickable);
   if (!main.some(isIframe)) return main;
-  const { frameTree } = await host.cdp<{ frameTree: FrameTree }>(tabId, "Page.getFrameTree");
+  const { frameTree } = await cdp<{ frameTree: FrameTree }>(tabId, "Page.getFrameTree");
   const origins = new Map<string, string>();
   const index = (t: FrameTree) => {
     origins.set(t.frame.id, t.frame.securityOrigin ?? "");
@@ -634,8 +648,7 @@ async function axTree(tabId: string): Promise<AXNode[]> {
     for (const n of nodes.filter(isIframe)) {
       const key = n.backendDOMNodeId;
       if (key == null || frames.has(key) || frames.size >= MAX_FRAMES) continue;
-      const frameId = await host
-        .cdp<{ node: { frameId?: string } }>(tabId, "DOM.describeNode", {
+      const frameId = await cdp<{ node: { frameId?: string } }>(tabId, "DOM.describeNode", {
           backendNodeId: key,
         })
         .then(
@@ -644,12 +657,20 @@ async function axTree(tabId: string): Promise<AXNode[]> {
         );
       // No frame yet: the iframe hasn't loaded anything.
       if (!frameId) continue;
-      if (!home || home === "null" || origins.get(frameId) !== home) {
-        frames.set(key, "cross-origin");
-        continue;
-      }
+      const parent = frameOf(key);
+      const far = parent > 0 || !home || home === "null" || origins.get(frameId) !== home;
       try {
-        const sub = await frameAX(tabId, frameId);
+        const frame = far ? await enterFrame(tabId, parent, frameId) : 0;
+        const sub = await frameAX(tabId, frameId, frame);
+        if (far && !sub.some((x) => !x.ignored && FIELD.test(String(x.role?.value)))) {
+          const { result } = await cdp<Evaluated>(
+            tabId,
+            "Runtime.evaluate",
+            { expression: "location.href", returnByValue: true },
+            frame,
+          );
+          if (!isLoopbackUrl(String(result.value))) throw new Error("Nothing to fill in.");
+        }
         frames.set(key, sub);
         queue.push(sub);
       } catch {
@@ -774,7 +795,7 @@ async function checkTool(args: Args): Promise<string> {
   } else {
     // A read doesn't bring the tab forward, and a tab that isn't loaded
     // (never shown, or discarded) has nothing to wait for.
-    const loaded = await host.cdp(tab.id, "Runtime.evaluate", { expression: "1" }).then(
+    const loaded = await cdp(tab.id, "Runtime.evaluate", { expression: "1" }).then(
       () => true,
       () => false,
     );
@@ -888,7 +909,7 @@ export function vitalsText(v: Vitals): string {
 
 async function readVitals(tabId: string): Promise<string> {
   try {
-    const r = await host.cdp<{ result: { value?: Vitals } }>(tabId, "Runtime.evaluate", {
+    const r = await cdp<{ result: { value?: Vitals } }>(tabId, "Runtime.evaluate", {
       expression: VITALS,
       awaitPromise: true,
       returnByValue: true,
@@ -985,7 +1006,7 @@ function keyFor(ch: string): { code: number; name: string; shift: boolean } | nu
  */
 async function sendInput(tabId: string, method: string, events: object[]): Promise<void> {
   for (const params of events) {
-    if ((await orDialog(tabId, host.cdp(tabId, method, params))) === DIALOG) return;
+    if ((await orDialog(tabId, cdp(tabId, method, params))) === DIALOG) return;
   }
 }
 
@@ -1027,10 +1048,10 @@ async function pressKey(tabId: string, combo: string): Promise<void> {
 
 /** Runs `fn` in the page with the element as `this`; resolves to its return value. */
 async function callOn(tabId: string, backendNodeId: number, fn: string, arg?: unknown) {
-  const { object } = await host.cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
+  const { object } = await cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
     backendNodeId,
   });
-  const r = await host.cdp<{ result: { value?: unknown } }>(tabId, "Runtime.callFunctionOn", {
+  const r = await cdp<{ result: { value?: unknown } }>(tabId, "Runtime.callFunctionOn", {
     objectId: object.objectId,
     functionDeclaration: fn,
     arguments: arg === undefined ? [] : [{ value: arg }],
@@ -1039,9 +1060,26 @@ async function callOn(tabId: string, backendNodeId: number, fn: string, arg?: un
   return r.result.value;
 }
 
+/** HIT_TEST at `p`, then the same for each iframe from another site around the element. */
+async function covering(tabId: string, ref: number, p: { x: number; y: number }): Promise<unknown> {
+  const frame = frameOf(ref);
+  if (!frame) return callOn(tabId, ref, HIT_TEST, p);
+  return (
+    (await callOn(tabId, ref, HIT_TEST, await within(tabId, ref, p))) ||
+    covering(tabId, await ownerRef(tabId, frame), p)
+  );
+}
+
+/** A point in the tab's view as the element's own frame counts it. */
+async function within(tabId: string, ref: number, p: { x: number; y: number }) {
+  if (!frameOf(ref)) return p;
+  const o = await frameOrigin(tabId, frameOf(ref));
+  return { x: p.x - o.x, y: p.y - o.y };
+}
+
 /** The element's centre in viewport CSS pixels, as it lies now. */
 async function centre(tabId: string, backendNodeId: number): Promise<{ x: number; y: number }> {
-  const { quads } = await host.cdp<{ quads: number[][] }>(tabId, "DOM.getContentQuads", {
+  const { quads } = await cdp<{ quads: number[][] }>(tabId, "DOM.getContentQuads", {
     backendNodeId,
   });
   const q = quads[0];
@@ -1141,7 +1179,8 @@ async function drawMark(
   label: string,
   p?: { x: number; y: number },
 ): Promise<boolean> {
-  return callOn(tabId, backendNodeId, MARK, { label, ms: MARK_MS, ...p }).then(
+  const at = p && (await within(tabId, backendNodeId, p).catch(() => undefined));
+  return callOn(tabId, backendNodeId, MARK, { label, ms: MARK_MS, ...at }).then(
     (drawn) => drawn === true,
     () => false,
   );
@@ -1149,7 +1188,7 @@ async function drawMark(
 
 /** Shows the mark on an element that takes keyboard or value input, then gives the developer a moment to see it. */
 async function showMark(tabId: string, backendNodeId: number, label: string): Promise<void> {
-  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => {});
+  await cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId }).catch(() => {});
   if (await drawMark(tabId, backendNodeId, label)) await sleep(MARK_LEAD_MS);
 }
 
@@ -1165,10 +1204,10 @@ async function aim(
   verb: string,
   force = false,
 ): Promise<{ x: number; y: number }> {
-  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
+  await cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId });
   let p = await centre(tabId, backendNodeId);
   if (force) return p;
-  let cover = await callOn(tabId, backendNodeId, HIT_TEST, p);
+  let cover = await covering(tabId, backendNodeId, p);
   if (cover) {
     await callOn(
       tabId,
@@ -1176,7 +1215,7 @@ async function aim(
       `function () { this.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); }`,
     );
     p = await centre(tabId, backendNodeId);
-    cover = await callOn(tabId, backendNodeId, HIT_TEST, p);
+    cover = await covering(tabId, backendNodeId, p);
   }
   if (cover) {
     // visibility:hidden lets clicks through to what's behind: not a cover.
@@ -1259,10 +1298,10 @@ export function dragPath(
  * move the source out from under the pointer).
  */
 async function drag(tabId: string, from: number, to: number): Promise<void> {
-  await host.cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: to });
+  await cdp(tabId, "DOM.scrollIntoViewIfNeeded", { backendNodeId: to });
   const p = await aimShown(tabId, from, "drag");
   const q = await centre(tabId, to);
-  const cover = await callOn(tabId, to, HIT_TEST, q);
+  const cover = await covering(tabId, to, q);
   if (cover) {
     const why = await hiddenWhy(tabId, to);
     if (why && why !== "gone") throw hiddenError(to, why);
@@ -1303,10 +1342,10 @@ export function historyTarget(
 }
 
 async function goHistory(tabId: string, dir: "back" | "forward"): Promise<void> {
-  const h = await host.cdp<NavigationHistory>(tabId, "Page.getNavigationHistory");
+  const h = await cdp<NavigationHistory>(tabId, "Page.getNavigationHistory");
   const ws = host.tab(tabId)?.workspaceId ?? "";
   const entry = historyTarget(h, dir, (url) => host.canUse(url, ws));
-  await host.cdp(tabId, "Page.navigateToHistoryEntry", { entryId: entry.id });
+  await cdp(tabId, "Page.navigateToHistoryEntry", { entryId: entry.id });
 }
 
 const SELECT_ALL = `function () {
@@ -1468,10 +1507,10 @@ const FILE_INPUT = `function () {
 
 /** Sets an <input type=file>'s files, as a picked file would; the page gets its input and change events. */
 async function upload(tabId: string, backendNodeId: number, files: string[]): Promise<void> {
-  const { object } = await host.cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
+  const { object } = await cdp<{ object: { objectId: string } }>(tabId, "DOM.resolveNode", {
     backendNodeId,
   });
-  const { result } = await host.cdp<{
+  const { result } = await cdp<{
     result: { type: string; value?: unknown; objectId?: string };
   }>(tabId, "Runtime.callFunctionOn", {
     objectId: object.objectId,
@@ -1484,7 +1523,7 @@ async function upload(tabId: string, backendNodeId: number, files: string[]): Pr
   }
   const input = result.objectId;
   if (files.length > 1) {
-    const multiple = await host.cdp<{ result: { value?: unknown } }>(
+    const multiple = await cdp<{ result: { value?: unknown } }>(
       tabId,
       "Runtime.callFunctionOn",
       {
@@ -1500,7 +1539,7 @@ async function upload(tabId: string, backendNodeId: number, files: string[]): Pr
     }
   }
   try {
-    await host.cdp(tabId, "DOM.setFileInputFiles", { files, objectId: input });
+    await cdp(tabId, "DOM.setFileInputFiles", { files, objectId: input });
   } catch {
     throw new Error("The browser refused the files. Check that each path is a file that exists.");
   }
@@ -1514,7 +1553,7 @@ async function answerDialog(tab: Tab, accept: boolean, text: string): Promise<st
   if (!d) throw new Error("No dialog is open in this tab.");
   const urlBefore = (host.tab(tab.id) ?? tab).url;
   const mark = actionMark();
-  await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
+  await cdp(tab.id, "Page.handleJavaScriptDialog", {
     accept,
     ...(d.type === "prompt" && accept ? { promptText: text } : {}),
   });
@@ -1585,7 +1624,7 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
     const d = dialogs.get(tab.id);
     if (!d) throw new Error("No dialog is open in this tab.");
     const accept = action === "accept";
-    await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
+    await cdp(tab.id, "Page.handleJavaScriptDialog", {
       accept,
       ...(d.type === "prompt" && accept ? { promptText: text } : {}),
     });
@@ -1621,17 +1660,17 @@ async function doStep(tab: Tab, st: Step, labelOf: (r: number | null) => string)
       const not = await callOn(tab.id, ref as number, SET_PICKED, text);
       if (not) throw new Error(`e${ref} is ${not}. Nothing was done.`);
       if (not !== "") {
-        await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+        await cdp(tab.id, "DOM.focus", { backendNodeId: ref });
         await callOn(tab.id, ref as number, SELECT_ALL);
         // insertText replaces the selection; with nothing to insert, delete it.
-        if (text) await host.cdp(tab.id, "Input.insertText", { text });
+        if (text) await cdp(tab.id, "Input.insertText", { text });
         else await pressKey(tab.id, "Backspace");
       }
     } else if (action === "select") {
       const err = await callOn(tab.id, ref as number, CHOOSE_OPTION, st.values ?? text);
       if (err) throw new Error(String(err));
     } else if (action === "press") {
-      if (ref != null) await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+      if (ref != null) await cdp(tab.id, "DOM.focus", { backendNodeId: ref });
       await pressKey(tab.id, text);
     } else if (action === "upload") {
       await upload(tab.id, ref as number, files);
@@ -1861,8 +1900,7 @@ function pageWrites(args: Args): string {
 
 /** Why the tab shows the browser's own error page instead of a site ("ERR_CONNECTION_REFUSED"); "" when it doesn't. */
 async function loadFailure(tabId: string): Promise<string> {
-  const r = await host
-    .cdp<Evaluated>(tabId, "Runtime.evaluate", {
+  const r = await cdp<Evaluated>(tabId, "Runtime.evaluate", {
       expression: `location.protocol === "chrome-error:" ? (/(?:ERR|DNS)_[A-Z0-9_]+|HTTP ERROR \\d+/.exec(document.body ? document.body.innerText : "") || ["the browser showed its error page"])[0] : ""`,
       returnByValue: true,
     })
@@ -2092,9 +2130,9 @@ async function networkTool(args: Args): Promise<string> {
 async function unemulate(tabId: string): Promise<void> {
   const current = emulated.get(tabId);
   if (!current) return;
-  await host.cdp(tabId, "Emulation.setUserAgentOverride", { userAgent: current.originalUa });
-  await host.cdp(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false });
-  await host.cdp(tabId, "Emulation.clearDeviceMetricsOverride");
+  await cdp(tabId, "Emulation.setUserAgentOverride", { userAgent: current.originalUa });
+  await cdp(tabId, "Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp(tabId, "Emulation.clearDeviceMetricsOverride");
   emulated.delete(tabId);
 }
 
@@ -2127,12 +2165,11 @@ async function applySetup(tabId: string, client: number, setup: ScriptSetup | nu
   mine.set(tabId, now);
   for (const identifier of was.ids) {
     // Gone already if the tab's webview was made anew since: nothing to remove.
-    await host
-      .cdp(tabId, "Page.removeScriptToEvaluateOnNewDocument", { identifier })
+    await cdp(tabId, "Page.removeScriptToEvaluateOnNewDocument", { identifier })
       .catch(() => {});
   }
   for (const source of setup?.init ?? []) {
-    const r = await host.cdp<{ identifier: string }>(
+    const r = await cdp<{ identifier: string }>(
       tabId,
       "Page.addScriptToEvaluateOnNewDocument",
       { source },
@@ -2141,13 +2178,13 @@ async function applySetup(tabId: string, client: number, setup: ScriptSetup | nu
   }
   if (was.block || now.block) {
     // Not `urls`: those match anywhere in a URL, so /api/orders would block /api/orders/1 too.
-    await host.cdp(tabId, "Network.setBlockedURLs", {
+    await cdp(tabId, "Network.setBlockedURLs", {
       urlPatterns: (setup?.block ?? []).map((urlPattern) => ({ urlPattern, block: true })),
     });
   }
   if (was.media || now.media) {
     const m = setup?.media;
-    await host.cdp(tabId, "Emulation.setEmulatedMedia", {
+    await cdp(tabId, "Emulation.setEmulatedMedia", {
       media: m?.media ?? "",
       features: Object.entries(m?.features ?? {}).map(([name, value]) => ({ name, value })),
     });
@@ -2223,7 +2260,7 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
     current?.originalUa ??
     String(
       (
-        await host.cdp<{ result: { value?: unknown } }>(tab.id, "Runtime.evaluate", {
+        await cdp<{ result: { value?: unknown } }>(tab.id, "Runtime.evaluate", {
           expression: "navigator.userAgent",
           returnByValue: true,
         })
@@ -2231,14 +2268,14 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
     );
   // User agent and touch before the size: the size change fires the page's
   // resize handlers, and they should already see the device they're on.
-  await host.cdp(tab.id, "Emulation.setUserAgentOverride", {
+  await cdp(tab.id, "Emulation.setUserAgentOverride", {
     userAgent: preset.userAgent ?? originalUa,
   });
-  await host.cdp(tab.id, "Emulation.setTouchEmulationEnabled", {
+  await cdp(tab.id, "Emulation.setTouchEmulationEnabled", {
     enabled: preset.touch,
     ...(preset.touch ? { maxTouchPoints: 5 } : {}),
   });
-  await host.cdp(tab.id, "Emulation.setDeviceMetricsOverride", {
+  await cdp(tab.id, "Emulation.setDeviceMetricsOverride", {
     width: preset.width,
     height: preset.height,
     deviceScaleFactor: preset.deviceScaleFactor,
@@ -2246,7 +2283,7 @@ async function viewportTool(args: Args, quiet = false): Promise<string> {
   });
   // Without this, Chromium's mobile shrink-to-fit zooms out a page that
   // overflows (see docs/architecture.md, Viewport emulation).
-  await host.cdp(tab.id, "Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+  await cdp(tab.id, "Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
   emulated.set(tab.id, { ...preset, originalUa });
   // A script's setViewportSize wants the size, not a report of the page.
   if (quiet) return "";
@@ -2312,8 +2349,7 @@ const GROW_SCROLLER = `(() => {
 async function screenshotTool(args: Args): Promise<string> {
   const tab = tabOf(args);
   // The agent wants the page, not its own action marks. ponytail: top document only.
-  await host
-    .cdp(tab.id, "Runtime.evaluate", {
+  await cdp(tab.id, "Runtime.evaluate", {
       expression: `document.querySelectorAll("zynlex-agent-mark").forEach((m) => m.remove())`,
     })
     .catch(() => {});
@@ -2325,8 +2361,7 @@ async function screenshotTool(args: Args): Promise<string> {
     // An app that scrolls inside its own container (Streamlit, dashboards)
     // has a page no taller than the window: let that container grow for the
     // shot, then put everything back.
-    const grown = await host
-      .cdp<Evaluated>(tab.id, "Runtime.evaluate", {
+    const grown = await cdp<Evaluated>(tab.id, "Runtime.evaluate", {
         expression: GROW_SCROLLER,
         returnByValue: true,
       })
@@ -2338,8 +2373,7 @@ async function screenshotTool(args: Args): Promise<string> {
       return `${header(tab)}\nSaved ${path} (whole page${whole})${await pixelScale(tab.id)}`;
     } finally {
       if (inner) {
-        await host
-          .cdp(tab.id, "Runtime.evaluate", {
+        await cdp(tab.id, "Runtime.evaluate", {
             expression: "window.__zynlexUngrow?.()",
           })
           .catch(() => {});
@@ -2352,11 +2386,11 @@ async function screenshotTool(args: Args): Promise<string> {
   try {
     // Scrolled into view first, so lazy content in it has loaded and it's
     // laid out where the user would see it.
-    await host.cdp(tab.id, "DOM.scrollIntoViewIfNeeded", { backendNodeId: ref });
-    const { quads } = await host.cdp<{ quads: number[][] }>(tab.id, "DOM.getContentQuads", {
+    await cdp(tab.id, "DOM.scrollIntoViewIfNeeded", { backendNodeId: ref });
+    const { quads } = await cdp<{ quads: number[][] }>(tab.id, "DOM.getContentQuads", {
       backendNodeId: ref,
     });
-    const m = await host.cdp<LayoutMetrics>(tab.id, "Page.getLayoutMetrics");
+    const m = await cdp<LayoutMetrics>(tab.id, "Page.getLayoutMetrics");
     const vp = m.cssLayoutViewport ?? m.layoutViewport;
     clip = clipRect(quads, { x: vp?.pageX ?? 0, y: vp?.pageY ?? 0 });
   } catch (err) {
@@ -2373,8 +2407,7 @@ async function screenshotTool(args: Args): Promise<string> {
  * otherwise reads every size 25% too big.
  */
 async function pixelScale(tabId: string): Promise<string> {
-  const r = await host
-    .cdp<Evaluated>(tabId, "Runtime.evaluate", {
+  const r = await cdp<Evaluated>(tabId, "Runtime.evaluate", {
       expression: "devicePixelRatio",
       returnByValue: true,
     })
@@ -2424,27 +2457,28 @@ type Evaluated = {
 async function evaluateIn(
   tabId: string,
   expression: string,
+  frame = 0,
 ): Promise<Evaluated | typeof DIALOG | null> {
   // replMode ignores awaitPromise, so a promise (an async body, fetch().then…)
   // came back as `{}`. Take a handle instead, await it if it's a promise, then
   // read the value.
   const call = async (): Promise<Evaluated> => {
-    const r = await host.cdp<Evaluated>(tabId, "Runtime.evaluate", {
-      expression,
-      objectGroup: EVAL_GROUP,
-      replMode: true,
-      userGesture: true,
-    });
+    const r = await cdp<Evaluated>(
+      tabId,
+      "Runtime.evaluate",
+      { expression, objectGroup: EVAL_GROUP, replMode: true, userGesture: true },
+      frame,
+    );
     const id = r.result.objectId;
     if (r.exceptionDetails || !id) return r;
     return r.result.subtype === "promise"
-      ? host.cdp<Evaluated>(tabId, "Runtime.awaitPromise", {
+      ? cdp<Evaluated>(tabId, "Runtime.awaitPromise", {
           promiseObjectId: id,
           returnByValue: true,
         })
       : r.result.type === "function"
         ? r
-        : host.cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
+        : cdp<Evaluated>(tabId, "Runtime.callFunctionOn", {
             objectId: id,
             functionDeclaration: "function () { return this; }",
             returnByValue: true,
@@ -2452,7 +2486,7 @@ async function evaluateIn(
   };
   return Promise.race([orDialog(tabId, call()), sleep(EVAL_TIMEOUT).then(() => null)]).finally(
     () => {
-      host.cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup: EVAL_GROUP }).catch(() => {});
+      cdp(tabId, "Runtime.releaseObjectGroup", { objectGroup: EVAL_GROUP }).catch(() => {});
     },
   );
 }
@@ -2525,12 +2559,14 @@ async function gotoNewTab(args: Args): Promise<string> {
 const FIND_TIMEOUT = 10_000;
 
 /** " On the page: …" (its visible controls), or "" if the page can't be read. */
-async function pageHint(tabId: string): Promise<string> {
+async function pageHint(tabId: string, frame = 0): Promise<string> {
   try {
-    const r = await host.cdp<Evaluated>(tabId, "Runtime.evaluate", {
-      expression: HINT,
-      returnByValue: true,
-    });
+    const r = await cdp<Evaluated>(
+      tabId,
+      "Runtime.evaluate",
+      { expression: HINT, returnByValue: true },
+      frame,
+    );
     const list = typeof r.result.value === "string" ? r.result.value : "";
     return list ? ` On the page: ${list}` : "";
   } catch {
@@ -2547,15 +2583,25 @@ async function findRef(
 ): Promise<number> {
   const start = Date.now();
   let why = "none:0";
+  let frame = 0;
   while (Date.now() - start < timeout) {
     if (dialogs.has(tab.id)) throw new Error(dialogNote(tab.id) ?? "A dialog is open.");
     let r: Evaluated;
     try {
-      r = await host.cdp<Evaluated>(tab.id, "Runtime.evaluate", {
-        expression: findExpression(sel, nth),
-        objectGroup: EVAL_GROUP,
-      });
-    } catch {
+      ({ r, frame } = await across(
+        tab.id,
+        (query) => findExpression(sel, nth, query),
+        (expression, f) =>
+          cdp<Evaluated>(
+            tab.id,
+            "Runtime.evaluate",
+            { expression, objectGroup: EVAL_GROUP },
+            f,
+          ),
+        (got) => got.exceptionDetails?.exception?.description,
+      ));
+    } catch (err) {
+      if (err instanceof FrameRefused) throw err;
       // Mid-navigation: the next try reads the new document.
       await sleep(100);
       continue;
@@ -2564,7 +2610,7 @@ async function findRef(
       throw new Error(`Bad selector ${JSON.stringify(sel)}: ${threw(r.exceptionDetails).split("\n")[0]}`);
     }
     if (r.result.subtype === "node" && r.result.objectId) {
-      const { node } = await host.cdp<{ node: { backendNodeId: number } }>(
+      const { node } = await cdp<{ node: { backendNodeId: number } }>(
         tab.id,
         "DOM.describeNode",
         { objectId: r.result.objectId },
@@ -2576,7 +2622,7 @@ async function findRef(
     if (why.startsWith("strict:")) break;
     await sleep(100);
   }
-  throw new Error(findError(sel, why) + (why.startsWith("none") ? await pageHint(tab.id) : ""));
+  throw new Error(findError(sel, why) + (why.startsWith("none") ? await pageHint(tab.id, frame) : ""));
 }
 
 /** In-page: "" when the element can take input now, else "hidden (why)", "disabled" or "gone". */
@@ -2706,14 +2752,14 @@ async function pageTool(args: Args): Promise<string> {
         // keyup (code boxes that jump ahead, terminals) see each key.
         if (sel != null) {
           const ref = await findRef(tab, sel, nth, timeout);
-          await host.cdp(tab.id, "DOM.focus", { backendNodeId: ref });
+          await cdp(tab.id, "DOM.focus", { backendNodeId: ref });
         }
         const delay = Math.min(Math.max(Number(args.delay) || 0, 0), 1000);
         for (const ch of text) {
           if (ch === "\n") await pressKey(tab.id, "Enter");
           else if (keyFor(ch)) await pressKey(tab.id, ch);
           // Not on a keyboard (é, 日, 🙂): typed as an input method would.
-          else await orDialog(tab.id, host.cdp(tab.id, "Input.insertText", { text: ch }));
+          else await orDialog(tab.id, cdp(tab.id, "Input.insertText", { text: ch }));
           if (dialogs.has(tab.id)) break;
           if (delay) await sleep(delay);
         }
@@ -2802,7 +2848,12 @@ async function pageTool(args: Args): Promise<string> {
       const expression = typeof args.expression === "string" ? args.expression : "";
       if (!expression) throw new Error("Pass an expression.");
       if (dialogs.has(tab.id)) throw new Error(dialogNote(tab.id) ?? "A dialog is open.");
-      const r = await evaluateIn(tab.id, `((__zq) => (${expression}))(${QUERY})`);
+      const { r } = await across(
+        tab.id,
+        (query) => `((__zq) => (${expression}))(${query})`,
+        (code, frame) => evaluateIn(tab.id, code, frame),
+        (got) => (got && got !== DIALOG ? got.exceptionDetails?.exception?.description : undefined),
+      );
       if (r === DIALOG) return out({ dialog: dialogNow() });
       if (r === null) throw new Error(`No value after ${EVAL_TIMEOUT / 1000}s.`);
       if (r.exceptionDetails) throw new Error(threw(r.exceptionDetails));
@@ -2848,7 +2899,7 @@ async function pageTool(args: Args): Promise<string> {
     case "cookies": {
       // context().cookies(): the tab's own URL's cookies (httpOnly ones too), nothing wider.
       const url = (host.tab(tab.id) ?? tab).url;
-      const r = await host.cdp<{ cookies: unknown[] }>(tab.id, "Network.getCookies", {
+      const r = await cdp<{ cookies: unknown[] }>(tab.id, "Network.getCookies", {
         urls: [url],
       });
       return out({ value: r.cookies });
@@ -2871,7 +2922,7 @@ async function pageTool(args: Args): Promise<string> {
       // Another #route of it goes there first, or the reload lands on the old route.
       const sameDoc = url.split("#")[0] === base.split("#")[0];
       if (sameDoc && url !== base) {
-        await host.cdp(tab.id, "Runtime.evaluate", {
+        await cdp(tab.id, "Runtime.evaluate", {
           expression: `location.href = ${JSON.stringify(url)}`,
         });
       }
@@ -2895,7 +2946,7 @@ async function pageTool(args: Args): Promise<string> {
       const d = dialogNow();
       if (!d) throw new Error("No dialog is open in this tab.");
       const accept = args.accept === true;
-      await host.cdp(tab.id, "Page.handleJavaScriptDialog", {
+      await cdp(tab.id, "Page.handleJavaScriptDialog", {
         accept,
         ...(d.type === "prompt" && accept && typeof args.text === "string"
           ? { promptText: args.text }
@@ -2984,7 +3035,7 @@ export function waitPending(spec: WaitSpec, pageText: string, url: string): stri
  */
 async function pageText(tabId: string): Promise<string> {
   const nodes = await axTree(tabId);
-  const r = await host.cdp<{ result: { value?: unknown } }>(tabId, "Runtime.evaluate", {
+  const r = await cdp<{ result: { value?: unknown } }>(tabId, "Runtime.evaluate", {
     expression: "document.body ? document.body.innerText : ''",
     returnByValue: true,
   });

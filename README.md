@@ -136,7 +136,6 @@ The full comparison, with the film and every bug's numbers: [ZYNLEX vs Playwrigh
 | Mocks you can also see and edit in the UI | ✅ | ❌ |
 | Turns a recording into a Playwright test | ✅ | ✅ (codegen) |
 | Any website | ✅ with `npx zynlex mcp`; the app keeps agents to `localhost` and staging you allow | ✅ |
-| Inside iframes from another site (Stripe forms, embeds) | ❌ | ✅ |
 | Headless and CI | ✅ `npx zynlex mcp` (Chromium) | ✅ |
 | Firefox, WebKit | ❌ | ✅ |
 | macOS and Linux | ✅ headless (`npx zynlex mcp`); the app is Windows only | ✅ |
@@ -260,7 +259,6 @@ So ZYNLEX gave the agent a way in, to the browser I'm already using, with me abl
 
 - **The app is Windows only.** Tabs, network capture, mocking and viewports are built on WebView2's Windows APIs. On macOS and Linux, agents get the same tools headless (`npx zynlex mcp`), without the app's window.
 - **In the app, agents reach `localhost` and staging you allow, nothing else.** For other sites, use `npx zynlex mcp`, which opens any.
-- Agents can't see or click inside an iframe from another site. Same-site iframes work.
 - **Not signed yet.** Windows shows "Unknown publisher" when installing, and some antivirus software holds back new, unsigned builds. Every release is built in public by GitHub Actions and lists its checksums; signing comes once the project qualifies for free open-source signing ([policy](CODE_SIGNING_POLICY.md)).
 - The benchmark is one machine and one model family, on small apps written for it. The data is there so you can check it.
 - Header rules don't apply to WebSocket handshakes; the network log keeps bodies only for text responses; downloads show no progress percentage.
