@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-27
+
 ### Added
 
 - Agent `script` has `expect`, with the usual checks (`toBeVisible`, `toHaveText`, `toHaveURL`, `toHaveCount`, `toBe`, `.not` and so on), and also `page.on('console' | 'pageerror' | 'request' | 'response')`, `waitForEvent('download')`, `locator.filter({ has, hasNot, hasNotText })`, `.or()`, `.and()`, regular expressions for text, heading levels, and options on every action (`button`, `modifiers`, `clickCount`, `force`).
@@ -718,7 +720,8 @@ other people could install.
 - The network log captures fetch and XHR, not images, fonts or stylesheets.
 - JWT signatures are decoded, never verified.
 
-[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.24.0
 [0.23.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.23.0
 [0.22.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.22.0
 [0.21.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.21.0
