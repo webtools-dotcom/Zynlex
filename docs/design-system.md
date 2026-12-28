@@ -37,6 +37,12 @@ defined once in `src/index.css` and consumed everywhere via `@theme`.
   an environment marked production. Same 1px widths as normal, so the content
   area never moves.
 
+- **Harbour** (`--color-scene-*`, and `--color-console-error` for flares) — the
+  home page's scene only (`components/panels/harbourScene.ts`). It moves on its
+  own, unlike the rest of the UI, so it stops when the window loses focus (unless
+  an agent is working), honors `prefers-reduced-motion`, and has an off switch
+  in Settings.
+
 ## Typography
 
 `--font-ui` is Geist, for everything people read. `--font-mono` is Geist Mono, for
@@ -70,6 +76,10 @@ Use `text-[1rem]` where you need that size explicitly.
 The sidebar shows the workspace name, the live servers and every tool by name.
 Opening a tool replaces that list; its name at the top goes back. Tools are never
 icon-only there.
+
+Settings is a page over the whole content area (`SettingsPage.tsx`), never a panel
+beside it: the tab has to be hidden while any of our UI is over it, so a partial
+panel leaves an empty hole next to it. Going to a tab or navigating closes it.
 
 Zone boundaries use a single `1px solid var(--color-border-subtle)` line: under the
 toolbar, and beside the sidebar and vertical tabs. The tab bar and the status bar

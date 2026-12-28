@@ -9,6 +9,7 @@ const DEFAULTS: AppSettings = {
   searchEngine: DEFAULT_SEARCH_ENGINE,
   tabBarPosition: "top",
   homePage: "zynlex://home",
+  homeScene: true,
   portScanInterval: 10,
   customPorts: [],
   compactMode: false,
@@ -43,9 +44,9 @@ export const useSettingsStore = create<SettingsStore>()(
     })),
     {
       name: "zynlex-settings",
-      // v4 added the suspend/discard timers, v5 adaptToMemory; every bump re-fills new keys from
+      // v4 added the suspend/discard timers, v5 adaptToMemory, v6 homeScene; every bump re-fills new keys from
       // DEFAULTS below (persist's own merge would replace the whole object).
-      version: 5,
+      version: 6,
       migrate: (persistedState, version) => {
         const state = persistedState as any;
         const settings = { ...DEFAULTS, ...(state?.settings || {}) };

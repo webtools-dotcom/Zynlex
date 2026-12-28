@@ -6,9 +6,6 @@
  * ones the agent tests ran with (docs/agent-interface.md, "Other agents").
  */
 
-/** DOM id of the Settings section, for the palette command that opens it. */
-export const AI_AGENTS_SECTION = "settings-ai-agents";
-
 export const MCP_AGENTS = [
   { id: "claude", name: "Claude Code" },
   { id: "codex", name: "Codex" },

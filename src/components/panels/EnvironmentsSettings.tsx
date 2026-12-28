@@ -40,8 +40,7 @@ export function EnvironmentsSettings() {
   const [error, setError] = useState("");
 
   const effectiveName = name ?? (suggest ? guessName(suggest) : "");
-  const effectiveOrigin =
-    origin ?? (suggest ? displayOrigin(normalizeOrigin(suggest) ?? "") : "");
+  const effectiveOrigin = origin ?? (suggest ? displayOrigin(normalizeOrigin(suggest) ?? "") : "");
 
   function add() {
     const normalized = normalizeOrigin(effectiveOrigin);
@@ -73,7 +72,7 @@ export function EnvironmentsSettings() {
               aria-label="Environment name"
               value={env.name}
               onChange={(e) => updateRule(wsId, env.id, { name: e.target.value })}
-              className={`${input} w-[64px]`}
+              className={`${input} w-32`}
               style={inputStyle}
             />
             <span
@@ -99,9 +98,7 @@ export function EnvironmentsSettings() {
                 className="flex items-center gap-1 text-micro shrink-0"
                 style={{
                   color:
-                    env.agent && !env.isProd
-                      ? "var(--color-accent)"
-                      : "var(--color-text-disabled)",
+                    env.agent && !env.isProd ? "var(--color-accent)" : "var(--color-text-disabled)",
                 }}
                 title={
                   env.isProd
@@ -141,7 +138,7 @@ export function EnvironmentsSettings() {
           placeholder="name"
           value={effectiveName}
           onChange={(e) => setName(e.target.value)}
-          className={`${input} w-[64px]`}
+          className={`${input} w-32`}
           style={inputStyle}
         />
         <input

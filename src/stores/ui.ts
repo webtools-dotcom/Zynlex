@@ -27,12 +27,25 @@ interface Viewport {
   userAgent?: string;
 }
 
+export type SettingsSection =
+  | "general"
+  | "appearance"
+  | "adblock"
+  | "servers"
+  | "memory"
+  | "environments"
+  | "agents"
+  | "snippets"
+  | "shortcuts";
+
 interface UIStore {
   sidebarOpen: boolean;
   sidebarWidth: number;
   activePanel: PanelId | null;
   commandPaletteOpen: boolean;
   settingsPanelOpen: boolean;
+  /** The section Settings shows; kept, so reopening returns to it. */
+  settingsSection: SettingsSection;
   shortcutHelpOpen: boolean;
   /** Right-click menus open (tab, workspace). A count, not a flag, so one menu
    * closing can't clear another's. The page webview is hidden while > 0, or it
@@ -69,6 +82,8 @@ interface UIStore {
   openCommandPalette: () => void;
   closeCommandPalette: () => void;
   toggleSettingsPanel: () => void;
+  openSettings: (section: SettingsSection) => void;
+  closeSettings: () => void;
   openShortcutHelp: () => void;
   closeShortcutHelp: () => void;
   chromeMenuOpened: () => void;
@@ -111,6 +126,7 @@ export const useUIStore = create<UIStore>()(
     activePanel: "servers",
     commandPaletteOpen: false,
     settingsPanelOpen: false,
+    settingsSection: "general",
     shortcutHelpOpen: false,
     chromeMenus: 0,
     findTabId: null,
@@ -152,6 +168,15 @@ export const useUIStore = create<UIStore>()(
     toggleSettingsPanel: () =>
       set((s) => {
         s.settingsPanelOpen = !s.settingsPanelOpen;
+      }),
+    openSettings: (section) =>
+      set((s) => {
+        s.settingsPanelOpen = true;
+        s.settingsSection = section;
+      }),
+    closeSettings: () =>
+      set((s) => {
+        s.settingsPanelOpen = false;
       }),
     openShortcutHelp: () =>
       set((s) => {
