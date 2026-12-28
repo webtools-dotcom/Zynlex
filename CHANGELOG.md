@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Ad and tracker blocking is on by default, also after updating from a version where it was off. Turn it off in Settings → Ad blocking, or for one site with the shield. Localhost and your environments are still left alone. Started offline, ZYNLEX gets the lists within a minute of being back online, and when easylist.to is slow it takes them from Adblock Plus's copy.
 - Settings is a full page with sections on the left, instead of a narrow panel beside an empty screen.
 
 ### Fixed
