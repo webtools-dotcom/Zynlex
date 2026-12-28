@@ -3,6 +3,7 @@ import { useEffect, useCallback, useRef, useState } from "react";
 import { WindowControls } from "./WindowControls";
 import { TabItem } from "./TabItem";
 import { TabContextMenu } from "./TabContextMenu";
+import { useUIStore } from "@/stores/ui";
 import { useWorkspacesStore } from "@/stores/workspaces";
 import { useTabsStore } from "@/stores/tabs";
 import { getLiveWorkspaceActiveTabId, getLiveWorkspaceTabIds } from "@/lib/workspaceTabs";
@@ -219,7 +220,11 @@ export function TabBar({ bridge = null, vertical = false }: TabBarProps = {}) {
         tab={tab}
         vertical={vertical}
         isActive={tabId === activeTabId}
-        onActivate={() => setActiveTab(activeWorkspaceId, tabId)}
+        onActivate={() => {
+          // The tab you are on is behind Settings: clicking it goes back to it.
+          useUIStore.getState().closeSettings();
+          setActiveTab(activeWorkspaceId, tabId);
+        }}
         onClose={() => handleCloseTab(tabId)}
         onContextMenu={(e) => handleContextMenu(tabId, e)}
         onPointerDown={(e) => handlePointerDown(tabId, e)}

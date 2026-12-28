@@ -11,7 +11,7 @@ import { FlagBar } from "@/components/browser/FlagBar";
 import { LoadingBar } from "@/components/browser/LoadingBar";
 import { StatusBar } from "@/components/browser/StatusBar";
 import { BookmarkBar } from "@/components/browser/BookmarkBar";
-import { SettingsPanel } from "@/components/panels/SettingsPanel";
+import { SettingsPage } from "@/components/panels/SettingsPage";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ShortcutHelp } from "@/components/ShortcutHelp";
 import { useUpdatesStore } from "@/stores/updates";
@@ -81,6 +81,18 @@ export function RootLayout() {
   useKeyboardShortcuts();
   const viewportMode = useViewportMode();
 
+  // Settings covers the page, so going anywhere (another tab, or a toolbar
+  // navigation, below) has to close it or nothing would seem to happen.
+  const closeSettings = useUIStore((s) => s.closeSettings);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: activeTabId is the trigger
+  useEffect(closeSettings, [activeTabId]);
+  const leaving =
+    <A extends unknown[], R>(go: (...args: A) => R) =>
+    (...args: A) => {
+      closeSettings();
+      return go(...args);
+    };
+
   // Navigation requested from outside React (environment switching).
   useEffect(() => {
     const onNavigate = (e: Event) => void bridge?.navigate((e as CustomEvent<string>).detail);
@@ -121,10 +133,10 @@ export function RootLayout() {
             composited above this page, so anything drawn under it is invisible. */}
         <div className="relative flex-shrink-0">
           <Toolbar
-            onNavigate={bridge?.navigate ?? null}
-            onBack={bridge?.goBack ?? null}
-            onForward={bridge?.goForward ?? null}
-            onReload={bridge?.reload ?? null}
+            onNavigate={bridge ? leaving(bridge.navigate) : null}
+            onBack={bridge ? leaving(bridge.goBack) : null}
+            onForward={bridge ? leaving(bridge.goForward) : null}
+            onReload={bridge ? leaving(bridge.reload) : null}
           />
           <LoadingBar isLoading={isLoading} />
         </div>
@@ -138,12 +150,12 @@ export function RootLayout() {
             <FindBar />
             <FlagBar />
             <BrowserChrome onBridgeReady={handleBridgeReady} />
-            {viewportMode && (
+            {viewportMode && !settingsPanelOpen && (
               <div className="absolute inset-0 z-10 bg-[var(--color-base)]">
                 <ViewportSurface />
               </div>
             )}
-            {!viewportMode && settingsPanelOpen && <SettingsPanel />}
+            {settingsPanelOpen && <SettingsPage />}
           </div>
         </div>
 

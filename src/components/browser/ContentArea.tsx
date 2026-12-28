@@ -3,6 +3,7 @@ import { useWorkspacesStore } from "@/stores/workspaces";
 import { useTabsStore } from "@/stores/tabs";
 import { useWebviewBridge } from "@/hooks/useWebviewBridge";
 import { useSettingsStore } from "@/stores/settings";
+import { useUIStore, useViewportMode } from "@/stores/ui";
 import { HomePage } from "@/components/panels/HomePage";
 import { getLiveWorkspaceActiveTab } from "@/lib/workspaceTabs";
 
@@ -21,6 +22,9 @@ export function ContentArea({ onBridgeReady }: ContentAreaProps) {
   const ws = workspaces[activeWorkspaceId];
   const activeTab = getLiveWorkspaceActiveTab(ws, tabs);
   const hasUrl = !!activeTab?.url;
+  // Under Settings or the viewport surface the home page would animate unseen.
+  const settingsOpen = useUIStore((s) => s.settingsPanelOpen);
+  const covered = useViewportMode() || settingsOpen;
 
   useEffect(() => {
     onBridgeReady(bridge);
@@ -48,7 +52,7 @@ export function ContentArea({ onBridgeReady }: ContentAreaProps) {
       }}
     >
       {/* ZYNLEX Home page fills the content area when no tab is open */}
-      {!hasUrl && <HomePage onNavigate={bridge?.navigate ?? null} />}
+      {!hasUrl && !covered && <HomePage onNavigate={bridge?.navigate ?? null} />}
     </div>
   );
 }

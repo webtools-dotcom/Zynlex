@@ -38,7 +38,6 @@ import {
   X,
 } from "lucide-react";
 import { useUIStore, isFindOpen } from "@/stores/ui";
-import { AI_AGENTS_SECTION } from "@/lib/mcpSetup";
 import { toggleAgentPause } from "@/lib/agentPause";
 import { useTabsStore } from "@/stores/tabs";
 import { useConsoleStore } from "@/stores/console";
@@ -493,12 +492,7 @@ const COMMANDS: Command[] = [
     title: "Connect an AI Agent (MCP)",
     keys: [],
     icon: Bot,
-    run: () => {
-      const ui = useUIStore.getState();
-      if (!ui.settingsPanelOpen) ui.toggleSettingsPanel();
-      // The panel mounts on the next render; scroll once it's there.
-      setTimeout(() => document.getElementById(AI_AGENTS_SECTION)?.scrollIntoView(), 50);
-    },
+    run: () => void useUIStore.getState().openSettings("agents"),
   },
   {
     id: "agent.flag",

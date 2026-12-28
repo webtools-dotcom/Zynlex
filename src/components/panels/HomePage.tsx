@@ -7,11 +7,14 @@ import { useWorkspacesStore } from "@/stores/workspaces";
 import { useSettingsStore } from "@/stores/settings";
 import { useUIStore } from "@/stores/ui";
 import { resolveInput } from "@/lib/url";
+import { Harbour } from "@/components/panels/Harbour";
 import type { useWebviewBridge } from "@/hooks/useWebviewBridge";
 import { openTab } from "@/lib/tabActions";
 
 const row =
   "w-full h-10 px-3 flex items-center gap-3 rounded-md text-left text-sm hover:bg-[var(--color-hover)] transition-colors";
+const chip =
+  "max-w-[150px] truncate h-7 px-2.5 rounded-md text-xs bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-active)] transition-colors";
 
 interface HomePageProps {
   onNavigate?: ReturnType<typeof useWebviewBridge>["navigate"] | null;
@@ -73,6 +76,60 @@ export function HomePage({ onNavigate = null }: HomePageProps) {
     openTab({ url }, { wsId: activeWorkspaceId });
   }
 
+  const search = (
+    <form
+      onSubmit={submitSearch}
+      className="h-12 flex items-center gap-3 px-4 rounded-lg border border-transparent bg-[var(--color-surface)] transition-colors focus-within:border-[var(--color-accent)]"
+    >
+      <Search size={16} className="text-[var(--color-text-muted)] flex-shrink-0" />
+      <input
+        ref={inputRef}
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search or enter an address"
+        aria-label="Search or enter an address"
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+        // focus:shadow-none — the surrounding box already shows focus; the global
+        // input:focus ring drew a second border inside it.
+        className="flex-1 bg-transparent outline-none focus:shadow-none text-md text-[var(--color-text-primary)] placeholder:text-[var(--color-text-disabled)]"
+      />
+    </form>
+  );
+
+  const showBookmarks = () => {
+    setActivePanel("bookmarks");
+    useUIStore.getState().setSidebarOpen(true);
+  };
+
+  if (settings.homeScene) {
+    return (
+      <Harbour onOpen={openServer}>
+        {search}
+        {wsBookmarks.length > 0 && (
+          <nav aria-label="Bookmarks" className="mt-3 flex flex-wrap gap-1.5">
+            {wsBookmarks.slice(0, 5).map((bookmark) => (
+              <button
+                key={bookmark.id}
+                type="button"
+                onClick={() => openBookmark(bookmark.url)}
+                title={bookmark.url}
+                className={chip}
+              >
+                {bookmark.title}
+              </button>
+            ))}
+            <button type="button" onClick={showBookmarks} className={chip}>
+              All bookmarks
+            </button>
+          </nav>
+        )}
+      </Harbour>
+    );
+  }
+
   return (
     <div className="w-full h-full overflow-y-auto pointer-events-auto">
       <div className="w-full max-w-[600px] min-h-full mx-auto px-6 pt-[14vh] pb-10">
@@ -80,26 +137,7 @@ export function HomePage({ onNavigate = null }: HomePageProps) {
           Your stack, at a glance.
         </h1>
 
-        <form
-          onSubmit={submitSearch}
-          className="h-12 flex items-center gap-3 px-4 rounded-lg border border-transparent bg-[var(--color-surface)] transition-colors focus-within:border-[var(--color-accent)]"
-        >
-          <Search size={16} className="text-[var(--color-text-muted)] flex-shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search or enter an address"
-            aria-label="Search or enter an address"
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            // focus:shadow-none — the surrounding box already shows focus; the global
-            // input:focus ring drew a second border inside it.
-            className="flex-1 bg-transparent outline-none focus:shadow-none text-md text-[var(--color-text-primary)] placeholder:text-[var(--color-text-disabled)]"
-          />
-        </form>
+        {search}
 
         <section className="mt-10">
           <h2 className="px-3 mb-1 text-xs text-[var(--color-text-muted)]">Live servers</h2>
@@ -138,10 +176,7 @@ export function HomePage({ onNavigate = null }: HomePageProps) {
               <h2>Bookmarks</h2>
               <button
                 type="button"
-                onClick={() => {
-                  setActivePanel("bookmarks");
-                  useUIStore.getState().setSidebarOpen(true);
-                }}
+                onClick={showBookmarks}
                 className="hover:text-[var(--color-text-primary)] transition-colors"
               >
                 View all

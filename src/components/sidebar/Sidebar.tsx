@@ -286,7 +286,9 @@ function LiveServers() {
                 backgroundColor: server.isAlive
                   ? "var(--color-live)"
                   : "var(--color-text-disabled)",
-                animation: server.isAlive ? "live-pulse 3s infinite" : "none",
+                // Steady on purpose: pulsing it repainted the window at 60 Hz, over
+                // half a core for as long as any server ran.
+                boxShadow: server.isAlive ? "0 0 6px var(--color-live-glow)" : "none",
               }}
             />
             <span className="flex-1 min-w-0 truncate">

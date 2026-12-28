@@ -232,6 +232,16 @@ input, textarea, [contenteditable], .selectable {
   user-select: text;
 }
 
+/* Harbour on the home page: its three inks over --color-base, and the lanterns.
+   Not in the theme block above: only harbourScene.ts reads them, and Tailwind
+   leaves out theme variables no class or rule uses. */
+:root {
+  --color-scene-1:    #3e3a33;
+  --color-scene-2:    #847d70;
+  --color-scene-3:    #e2d9c9;
+  --color-scene-lamp: #e8b765;
+}
+
 /* ── Light theme ────────────────────────────────────────── */
 [data-theme="light"] {
   color-scheme: light;
@@ -255,6 +265,11 @@ input, textarea, [contenteditable], .selectable {
   --color-accent:       #7d6c4c;
   --color-accent-hover: #66583d;
   --color-accent-dim:   rgba(125, 108, 76, 0.12);
+
+  --color-scene-1:    #d9d1bf;
+  --color-scene-2:    #968c78;
+  --color-scene-3:    #3a372e;
+  --color-scene-lamp: #b8741a;
 
   --color-live:      #16a34a;
   --color-dead:      #dc2626;
@@ -376,15 +391,6 @@ input, textarea, [contenteditable], .selectable {
   100% { width: 100%; opacity: 0; }
 }
 
-/* ── Settings panel slide-in ──────────────────────────────── */
-@keyframes zynlex-settings-slide-in {
-  from { transform: translateX(100%); opacity: 0.6; }
-  to   { transform: translateX(0);    opacity: 1; }
-}
-.zynlex-settings-panel {
-  animation: zynlex-settings-slide-in var(--duration-normal) var(--ease-out);
-}
-
 /* ── Sidebar panel switch ─────────────────────────────────
    Fade-in only — the outgoing panel is removed instantly. A cross-fade would
    add ~120ms of dead time to a high-frequency action; this adds none, because
@@ -409,18 +415,6 @@ input, textarea, [contenteditable], .selectable {
 @keyframes toastIn {
   from { transform: translateX(20px); opacity: 0; }
   to   { transform: translateX(0); opacity: 1; }
-}
-
-/* ── Ambient gradient pulse (home page) ─────────────────── */
-@keyframes ambientPulse {
-  0%, 100% { opacity: 0.15; }
-  50%      { opacity: 0.25; }
-}
-
-/* ── Liveness dot pulse ──────────────────────────────────── */
-@keyframes live-pulse {
-  0%, 100% { box-shadow: 0 0 4px var(--color-live-glow); }
-  50%      { box-shadow: 0 0 8px var(--color-live-glow); }
 }
 
 /* ── Reduced motion ──────────────────────────────────────── */

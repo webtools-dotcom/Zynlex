@@ -79,6 +79,8 @@ export interface AppSettings {
   searchEngine: SearchEngineId;
   tabBarPosition: TabBarPosition;
   homePage: string;
+  /** The built-in home page shows dev servers as a harbour; off, as a plain list. */
+  homeScene: boolean;
   /** Port scan interval in seconds (5..60, default 10) */
   portScanInterval: number;
   customPorts: number[];

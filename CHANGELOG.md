@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The home page is a harbour. Each dev server is a boat you click to open; one whose page has errors sends up a flare, and an agent at work rows between them. With nothing running it is a lighthouse and quiet water. The beam follows the mouse, the sky follows the clock, and something different hides in the water every day. Settings → General turns it off for the plain list.
+
+### Changed
+
+- Settings is a full page with sections on the left, instead of a narrow panel beside an empty screen.
+
+### Fixed
+
+- ZYNLEX used over half a processor core for as long as any dev server was running, because the green dot beside it pulsed. The glow is steady now, and the same window takes a few percent.
+- Settings opened from viewport mode. It used to stay hidden behind the devices.
+
 ## [0.24.0] - 2026-12-27
 
 ### Added
