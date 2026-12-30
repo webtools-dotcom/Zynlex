@@ -46,6 +46,7 @@ export function ContentArea({ onBridgeReady }: ContentAreaProps) {
   return (
     <div
       ref={containerRef}
+      id={hasUrl ? undefined : "home-page"}
       className="absolute inset-0 overflow-hidden flex flex-col"
       style={{
         background: "var(--color-base)",

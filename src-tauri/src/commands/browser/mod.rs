@@ -462,7 +462,7 @@ fn create_webview_for_tab(
         )
         .map_err(|e| e.to_string())?;
 
-    register_webview_network_capture(&webview, app, tab_id);
+    register_webview_network_capture(&webview, app, tab_id, true);
     register_webview_websocket_capture(&webview, app, tab_id);
     register_webview_native_events(&webview, app, tab_id);
     register_webview_console_capture(&webview, app, tab_id);
@@ -785,7 +785,19 @@ pub async fn browser_reload(app: AppHandle, tab_id: String) -> Result<(), String
             let _ = core.Reload();
         })?;
     }
-    Ok(())
+    reload_viewport(&app, false)
+}
+
+/// The phone-size view is a page of its own, and while it's open it's the one
+/// the user sees, so reloading the tab reloads it too.
+fn reload_viewport(app: &AppHandle, ignore_cache: bool) -> Result<(), String> {
+    let Some(wv) = find_tab_webview(app, "viewport-active") else {
+        return Ok(());
+    };
+    with_core(&wv, "reload_viewport", move |core| {
+        let params = format!(r#"{{"ignoreCache":{ignore_cache}}}"#);
+        cdp(&core, "Page.reload", &params)
+    })
 }
 
 /// Clears everything the page's origin stored — cookies (HttpOnly too), local
@@ -850,11 +862,16 @@ pub async fn browser_capture_screenshot(
         "agent-full" => ("agent", true),
         _ => return Err(format!("screenshot: unknown kind {kind}")),
     };
-    let wv = find_tab_webview(&app, &webview_label_for_tab(&tab_id)).ok_or("tab not found")?;
+    let tab = find_tab_webview(&app, &webview_label_for_tab(&tab_id));
+    // A new tab has no webview: the user's screenshot of it is an area of the app's own.
+    let own = tab.is_none() && prefix == "screenshot" && clip.is_some();
+    let wv = tab
+        .or_else(|| own.then(|| app.get_webview("main")).flatten())
+        .ok_or("tab not found")?;
     let params = if let Some(c) = clip {
         serde_json::json!({
             "format": "png",
-            "captureBeyondViewport": true,
+            "captureBeyondViewport": !own,
             "clip": { "x": c.x, "y": c.y, "width": c.width, "height": c.height, "scale": 1 }
         })
         .to_string()
@@ -897,39 +914,105 @@ pub async fn browser_capture_screenshot(
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Puts `text` on the clipboard. `navigator.clipboard` refuses while the app's
-/// own document isn't focused, which is the case whenever a command runs from a
+/// Replaces the clipboard with `items` (format, bytes). `navigator.clipboard` refuses while
+/// the app's own document isn't focused, which is the case whenever a command runs from a
 /// shortcut pressed inside a page.
-#[tauri::command]
-pub fn clipboard_write_text(text: String) -> Result<(), String> {
-    use windows::Win32::Foundation::GlobalFree;
+fn set_clipboard(items: &[(u32, &[u8])]) -> Result<(), String> {
+    use windows::Win32::Foundation::{GlobalFree, HANDLE};
     use windows::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-    const CF_UNICODETEXT: u32 = 13;
-    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    // Another app (clipboard history, a password manager) can hold it for a moment.
+    let mut tries = 0;
+    while let Err(e) = unsafe { OpenClipboard(None) } {
+        tries += 1;
+        if tries == 10 {
+            return Err(format!("clipboard busy: {e}"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     unsafe {
-        OpenClipboard(None).map_err(|e| format!("clipboard busy: {e}"))?;
         let result = (|| {
             EmptyClipboard()?;
-            let mem = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2)?;
-            let dst = GlobalLock(mem) as *mut u16;
-            std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
-            let _ = GlobalUnlock(mem);
-            // On success the clipboard owns the memory; on failure it's still ours.
-            if let Err(e) = SetClipboardData(
-                CF_UNICODETEXT,
-                Some(windows::Win32::Foundation::HANDLE(mem.0)),
-            ) {
-                let _ = GlobalFree(Some(mem));
-                return Err(e);
+            for (format, bytes) in items {
+                let mem = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
+                let dst = GlobalLock(mem) as *mut u8;
+                if dst.is_null() {
+                    let _ = GlobalFree(Some(mem));
+                    return Err(windows::core::Error::from_win32());
+                }
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+                let _ = GlobalUnlock(mem);
+                // On success the clipboard owns the memory; on failure it's still ours.
+                if let Err(e) = SetClipboardData(*format, Some(HANDLE(mem.0))) {
+                    let _ = GlobalFree(Some(mem));
+                    return Err(e);
+                }
             }
             Ok(())
         })();
         let _ = CloseClipboard();
         result.map_err(|e| format!("clipboard: {e}"))
     }
+}
+
+/// Puts `text` on the clipboard.
+#[tauri::command]
+pub fn clipboard_write_text(text: String) -> Result<(), String> {
+    const CF_UNICODETEXT: u32 = 13;
+    let wide: Vec<u8> = text
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    set_clipboard(&[(CF_UNICODETEXT, &wide)])
+}
+
+/// Puts the PNG at `path` on the clipboard as a picture: as "PNG", which browsers and chat
+/// apps read, and as a bitmap for Paint, Word and the rest.
+#[tauri::command]
+pub async fn clipboard_write_image(path: String) -> Result<(), String> {
+    use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+    const CF_DIB: u32 = 8;
+    let png = std::fs::read(&path).map_err(|e| format!("clipboard: {e}"))?;
+    let dib = png_to_dib(&png)?;
+    let png_format = unsafe { RegisterClipboardFormatW(windows::core::w!("PNG")) };
+    set_clipboard(&[(png_format, &png), (CF_DIB, &dib)])
+}
+
+/// A PNG as a 24-bit CF_DIB: a BITMAPINFOHEADER, then BGR rows from the bottom up, each
+/// padded to 4 bytes.
+fn png_to_dib(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(|e| format!("png: {e}"))?;
+    let mut px = vec![0; reader.output_buffer_size()];
+    let info = reader
+        .next_frame(&mut px)
+        .map_err(|e| format!("png: {e}"))?;
+    let n = info.color_type.samples();
+    if n < 3 {
+        return Err("png: not a colour picture".into());
+    }
+    let (w, h) = (info.width as usize, info.height as usize);
+    let stride = (w * 3).next_multiple_of(4);
+    let mut dib = Vec::with_capacity(40 + stride * h);
+    dib.extend(40u32.to_le_bytes());
+    dib.extend(info.width.to_le_bytes());
+    dib.extend(info.height.to_le_bytes());
+    dib.extend(1u16.to_le_bytes()); // planes
+    dib.extend(24u16.to_le_bytes()); // bits per pixel
+    dib.extend(0u32.to_le_bytes()); // BI_RGB
+    dib.extend(((stride * h) as u32).to_le_bytes());
+    dib.extend([0; 16]); // resolution and palette: unused
+    for row in px[..info.buffer_size()].chunks_exact(info.line_size).rev() {
+        for p in row.chunks_exact(n) {
+            dib.extend([p[2], p[1], p[0]]);
+        }
+        dib.resize(dib.len() + stride - w * 3, 0);
+    }
+    Ok(dib)
 }
 
 /// Runs one of the user's snippets in the tab.
@@ -983,7 +1066,8 @@ pub async fn browser_hard_reload(app: AppHandle, tab_id: String) -> Result<(), S
     };
     with_core(&wv, "browser_hard_reload", |core| {
         cdp(&core, "Page.reload", r#"{"ignoreCache":true}"#)
-    })
+    })?;
+    reload_viewport(&app, true)
 }
 
 #[tauri::command]
@@ -1429,7 +1513,23 @@ pub async fn browser_restore_tab_state(
 
 #[cfg(test)]
 mod tests {
-    use super::{may_navigate, needs_own_window};
+    use super::{may_navigate, needs_own_window, png_to_dib};
+
+    #[test]
+    fn a_png_becomes_a_bottom_up_bgr_bitmap() {
+        // 1 wide, 2 tall: red above blue, with alpha.
+        let mut png = Vec::new();
+        let mut enc = png::Encoder::new(&mut png, 1, 2);
+        enc.set_color(png::ColorType::Rgba);
+        enc.write_header()
+            .unwrap()
+            .write_image_data(&[255, 0, 0, 255, 0, 0, 255, 255])
+            .unwrap();
+        let dib = png_to_dib(&png).unwrap();
+        assert_eq!(dib.len(), 40 + 2 * 4);
+        assert_eq!(&dib[40..], [255, 0, 0, 0, 0, 0, 255, 0]);
+        assert!(png_to_dib(b"not a png").is_err());
+    }
 
     fn url(s: &str) -> url::Url {
         s.parse().unwrap()

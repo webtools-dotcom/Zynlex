@@ -54,10 +54,12 @@ import { cancelFlag, startFlag } from "@/lib/agentFlags";
 import { useAgentFlagsStore } from "@/stores/agentFlags";
 import { toggleAdblockForSite } from "@/lib/adblock";
 import { toggleRecording } from "@/lib/recorder";
+import { withWholePage } from "@/agent/wholePage";
 import {
   clearSiteData,
   hardReload,
   captureScreenshot,
+  copyImage,
   copyText,
   focusAppWebview,
   openDevtools,
@@ -65,6 +67,7 @@ import {
   setNetworkConditions,
   setTabZoom,
   stopLoading,
+  tabCdp,
   webviewGoBack,
   webviewGoForward,
   webviewReload,
@@ -181,12 +184,27 @@ function clearSite(): boolean {
   return true;
 }
 
+/** Saved to Downloads and copied. A new tab has no page, so its picture is the app's own home page. */
 function screenshot(kind: "visible" | "full"): boolean {
   return onActiveTab(async (tabId) => {
     const toast = useUIStore.getState().pushToast;
     try {
-      const path = await captureScreenshot(tabId, kind);
-      toast(`Saved ${path.split(/[\\/]/).pop()} to Downloads`, "success");
+      const home = document.getElementById("home-page")?.getBoundingClientRect();
+      const path = home
+        ? await captureScreenshot(tabId, kind, home)
+        : kind === "full"
+          ? await withWholePage(tabCdp, tabId, () => captureScreenshot(tabId, kind))
+          : await captureScreenshot(tabId, kind);
+      const copied = await copyImage(path).then(
+        () => true,
+        () => false,
+      );
+      toast(
+        copied
+          ? "Screenshot copied, and saved to Downloads"
+          : "Screenshot saved to Downloads, but couldn't be copied",
+        copied ? "success" : "danger",
+      );
     } catch {
       toast("Couldn't take the screenshot", "danger");
     }

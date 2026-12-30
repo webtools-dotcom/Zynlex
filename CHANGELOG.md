@@ -18,8 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The screenshot button copies the picture, ready to paste, as well as saving it to Downloads. It takes what you see; Screenshot Full Page is in `Ctrl+K`. On a new tab it takes the home page instead of failing.
+- Screenshot Full Page includes everything on a page that scrolls inside its own container.
 - ZYNLEX used over half a processor core for as long as any dev server was running, because the green dot beside it pulsed. The glow is steady now, and the same window takes a few percent.
 - Settings opened from viewport mode. It used to stay hidden behind the devices.
+- Phone-size view: mocked responses, header rules and ad blocking now work there too. It used to get the real responses.
+- Reload also reloads the phone-size view. It reloaded only the page hidden behind it.
 
 ## [0.24.0] - 2026-12-27
 

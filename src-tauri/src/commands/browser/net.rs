@@ -215,6 +215,7 @@ unsafe fn try_mock(
     args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs,
     request: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequest,
     tab_id: &str,
+    logged: bool,
     uri: &str,
 ) -> bool {
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT;
@@ -317,7 +318,7 @@ unsafe fn try_mock(
 
     // The response handler skips X-Zynlex-Mock responses (if WebView2 raises
     // it at all for a SetResponse), so the log entry is emitted here.
-    if NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) > 0 {
+    if logged && NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) > 0 {
         let mut ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT(0);
         let _ = args.ResourceContext(&mut ctx);
         let mut body = rule.body.clone();
@@ -352,6 +353,7 @@ unsafe fn try_mock(
 }
 
 /// Answers an ad or tracker request itself, so it never leaves (adblock.rs).
+#[allow(clippy::too_many_arguments)]
 unsafe fn try_block(
     app: &tauri::AppHandle,
     env: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
@@ -359,6 +361,7 @@ unsafe fn try_block(
     args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs,
     request: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequest,
     tab_id: &str,
+    logged: bool,
     uri: &str,
 ) -> bool {
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT;
@@ -388,8 +391,10 @@ unsafe fn try_block(
     if args.SetResponse(&resp).is_err() {
         return false;
     }
-    let _ = app.emit("browser://blocked", serde_json::json!({ "tabId": tab_id }));
-    if NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) > 0 {
+    if logged {
+        let _ = app.emit("browser://blocked", serde_json::json!({ "tabId": tab_id }));
+    }
+    if logged && NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) > 0 {
         let _ = app.emit(
             "browser://network-entry",
             serde_json::json!({
@@ -418,6 +423,7 @@ unsafe fn block_ad_frames(
     core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
     app: tauri::AppHandle,
     tab_id: String,
+    logged: bool,
 ) {
     let handler =
         webview2_com::NavigationStartingEventHandler::create(Box::new(move |webview, args| {
@@ -432,6 +438,7 @@ unsafe fn block_ad_frames(
             });
             if super::adblock::should_block(&uri, &page, crate::filter_engine::SUBDOCUMENT)
                 && args.SetCancel(true).is_ok()
+                && logged
             {
                 let _ = app.emit("browser://blocked", serde_json::json!({ "tabId": tab_id }));
             }
@@ -613,7 +620,14 @@ pub fn browser_set_network_capture(active: bool) {
     }
 }
 
-pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHandle, tab_id: &str) {
+/// `logged` is false for the phone-size view: it follows `tab_id`'s rules, but the
+/// tab's own webview already logs the same page's requests and blocked ads.
+pub fn register_webview_network_capture(
+    wv: &tauri::Webview,
+    app: &tauri::AppHandle,
+    tab_id: &str,
+    logged: bool,
+) {
     let app = app.clone();
     let tab_id = tab_id.to_string();
     let _ = super::with_core(wv, "network capture", move |core| {
@@ -647,7 +661,7 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
                 return;
             }
 
-            block_ad_frames(&core, app.clone(), tab_id.clone());
+            block_ad_frames(&core, app.clone(), tab_id.clone(), logged);
 
             // Needed to build mock responses. A runtime too old for
             // ICoreWebView2_2 simply gets no mocking.
@@ -701,7 +715,7 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
                         }
 
                         if let Some(env) = &env {
-                            if try_mock(&app_req, env, &args, &request, &tab_id_req, &uri) {
+                            if try_mock(&app_req, env, &args, &request, &tab_id_req, logged, &uri) {
                                 return Ok(());
                             }
                             if let Some(webview) = &webview {
@@ -712,6 +726,7 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
                                     &args,
                                     &request,
                                     &tab_id_req,
+                                    logged,
                                     &uri,
                                 ) {
                                     return Ok(());
@@ -722,7 +737,7 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
 
                     // Network-capture work below is rent the Network panel pays for
                     // only while it's open — skip it entirely otherwise.
-                    if NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) <= 0 {
+                    if !logged || NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) <= 0 {
                         return Ok(());
                     }
 
@@ -808,7 +823,7 @@ pub fn register_webview_network_capture(wv: &tauri::Webview, app: &tauri::AppHan
                     // The expensive part of this handler — header iteration and a full
                     // GetContent body read — is rent the Network panel pays for only
                     // while it's open.
-                    if NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) <= 0 {
+                    if !logged || NETWORK_CAPTURE_ACTIVE.load(Ordering::Relaxed) <= 0 {
                         return Ok(());
                     }
 

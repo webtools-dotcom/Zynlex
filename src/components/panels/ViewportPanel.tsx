@@ -253,10 +253,11 @@ export function ViewportSurface() {
   const ws = workspaces[activeWorkspaceId];
   const activeTab = getLiveWorkspaceActiveTab(ws, tabs);
   const activeUrl = activeTab?.url || "about:blank";
+  const activeTabId = activeTab?.id ?? "";
 
   const cardRef = useRef<HTMLDivElement | null>(null);
-  // Identity of the device the webview was *built* for. The user agent is a
-  // build-time builder attribute, so a different device means a rebuild.
+  // Device and tab the webview was *built* for. The user agent and the tab whose
+  // mocks and rules it follows are set at build time, so a change means a rebuild.
   const builtForRef = useRef<string | null>(null);
   const urlRef = useRef<string | null>(null);
   const busyRef = useRef(false);
@@ -313,16 +314,17 @@ export function ViewportSurface() {
       prev && prev.width === width && prev.height === height ? prev : { width, height },
     );
 
-    if (builtForRef.current !== device.id) {
-      // New device — rebuild, because the user agent can only be set on the
+    const builtFor = `${device.id} ${activeTabId}`;
+    if (builtForRef.current !== builtFor) {
+      // New device or tab — rebuild, because the user agent can only be set on the
       // builder. That reloads the page, which is what makes server-side mobile
       // detection correct from the very first request.
       busyRef.current = true;
       const hadOne = builtForRef.current !== null;
-      builtForRef.current = device.id;
+      builtForRef.current = builtFor;
       const start = hadOne ? destroyViewport(VIEWPORT_LABEL).catch(() => {}) : Promise.resolve();
       start
-        .then(() => createViewport(VIEWPORT_LABEL, activeUrl, x, y, width, height, spec))
+        .then(() => createViewport(VIEWPORT_LABEL, activeTabId, activeUrl, x, y, width, height, spec))
         .then(() => {
           if (unmountedRef.current) {
             // Viewport mode was turned off while this webview was being built.
@@ -362,7 +364,7 @@ export function ViewportSurface() {
       urlRef.current = activeUrl;
       navigateViewport(VIEWPORT_LABEL, activeUrl).catch(() => {});
     }
-  }, [device, activeUrl]);
+  }, [device, activeUrl, activeTabId]);
 
   useEffect(() => {
     const timer = setTimeout(sync, 50);

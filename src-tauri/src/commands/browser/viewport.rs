@@ -123,6 +123,7 @@ fn apply_viewport_emulation(webview: &tauri::Webview, spec: &DeviceSpec) {
 pub async fn create_viewport(
     app: AppHandle,
     label: String,
+    tab_id: String,
     url: String,
     x: f64,
     y: f64,
@@ -187,6 +188,10 @@ pub async fn create_viewport(
             Size::Logical(LogicalSize::new(width.max(1.0), height.max(1.0))),
         )
         .map_err(|e| e.to_string())?;
+
+    // The page's requests go through the tab's mocks, header rules and ad
+    // blocking, like in the tab itself.
+    super::register_webview_network_capture(&webview, &app, &tab_id, false);
 
     // Emulate before the real navigation so the first document request already
     // carries the device metrics, then navigate.
