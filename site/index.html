@@ -251,10 +251,14 @@ footer a { color: var(--muted); }
 
   <section class="tour" aria-label="Video tour">
     <div class="wrap">
-      <div class="eyebrow">The developer tools · real footage</div>
-      <video controls preload="none" playsinline poster="assets/tour-poster.jpg" width="1920" height="1080" aria-label="A 70-second tour made from real recordings of ZYNLEX: dev servers on the new tab, the network log, a mocked 500 and the dashboard's error state, empty and slow responses, an iPhone viewport and the API client">
-        <source src="assets/zynlex-tour.mp4" type="video/mp4">
-        <a href="assets/zynlex-tour.mp4">Watch the tour (MP4)</a>
+      <div class="eyebrow">Two short films</div>
+      <video controls preload="none" playsinline poster="assets/empty-page-poster.jpg" width="1920" height="1080" aria-label="The Empty Page: a 60-second film made from real recordings of ZYNLEX. A shop says there are no orders; the tab shows a failed request, the network log shows the 500, it is mocked, checked at iPhone size, written up as a bug report, checked by an agent and fixed">
+        <source src="assets/zynlex-empty-page.mp4" type="video/mp4">
+        <a href="assets/zynlex-empty-page.mp4">Watch The Empty Page (MP4)</a>
+      </video>
+      <video controls preload="none" playsinline poster="assets/keeper-poster.jpg" width="1920" height="1080" aria-label="The Keeper: a 52-second film in black and cream dots. A lighthouse keeps watch over three boats, one for each dev server, and a robot rows out when one is in trouble. It ends on the real ZYNLEX new tab page">
+        <source src="assets/zynlex-keeper.mp4" type="video/mp4">
+        <a href="assets/zynlex-keeper.mp4">Watch The Keeper (MP4)</a>
       </video>
     </div>
   </section>
@@ -270,7 +274,7 @@ footer a { color: var(--muted); }
           <div><div class="q">Which port is that on?</div><h3>Your servers, on the new tab page</h3></div>
           <div class="body"><p>ZYNLEX scans the usual dev ports every few seconds, reads each page's title and shows what's running. Vite, Next.js, Astro, Storybook, Django, whatever. Add your own ports in settings.</p><ul><li>Label and pin the ones you care about</li><li>Shows a server as stopped when it goes down</li></ul></div>
         </div>
-        <div class="shot"><img src="assets/home.webp" alt="The new tab page listing three detected local dev servers: a dashboard, its API and a docs site" width="1600" height="950" loading="lazy"></div>
+        <div class="shot"><img src="assets/home.webp" alt="The new tab page: a harbour at night with three boats in port, one for each running dev server: a dashboard, its API and a docs site" width="1600" height="950" loading="lazy"></div>
       </div>
 
       <div class="feature">
@@ -319,7 +323,7 @@ footer a { color: var(--muted); }
       <div class="feature">
         <div class="copy">
           <div><div class="q">And the rest</div><h3>An API client that ignores CORS</h3></div>
-          <div class="body"><p>Requests run through Rust, so the page's CORS rules don't apply. Saved collections and cURL import, per project. Next to it: header rules per URL pattern, an inspector for meta tags, Open Graph and HttpOnly cookies, a JWT decoder, Base64 and a user-agent switcher.</p><ul><li>Workspaces keep each project's tabs, rules and requests apart</li><li>Ad and tracker blocking, off until you turn it on. Turn it on for localhost to see your app as visitors with an ad blocker do</li><li><code>Ctrl+K</code> finds all of it</li></ul></div>
+          <div class="body"><p>Requests run through Rust, so the page's CORS rules don't apply. Saved collections and cURL import, per project. Next to it: header rules per URL pattern, an inspector for meta tags, Open Graph and HttpOnly cookies, a JWT decoder, Base64 and a user-agent switcher.</p><ul><li>Workspaces keep each project's tabs, rules and requests apart</li><li>Ad and tracker blocking on every website, off with one click. Turn it on for localhost to see your app as visitors with an ad blocker do</li><li><code>Ctrl+K</code> finds all of it</li></ul></div>
         </div>
         <div class="shot"><img src="assets/api.webp" alt="The API tester calling localhost:8000/api/users with the JSON response below" width="1600" height="950" loading="lazy"></div>
       </div>
@@ -331,10 +335,6 @@ footer a { color: var(--muted); }
       <div class="eyebrow">Beyond localhost</div>
       <h2>The jobs you switch apps for, one command each.</h2>
       <p class="intro">Every action is a command: find it with <code>Ctrl+K</code>, give it your own shortcut, or pin it to the toolbar as a button. Settings → Shortcuts lists them all.</p>
-      <video class="film" controls preload="none" playsinline poster="assets/one-key-poster.jpg" width="1920" height="1080" aria-label="One Key: a 73-second film of the four workflows, made from real recordings of ZYNLEX">
-        <source src="assets/zynlex-one-key.mp4" type="video/mp4">
-        <a href="assets/zynlex-one-key.mp4">Watch the workflows film (MP4)</a>
-      </video>
 
       <div class="feature">
         <div class="copy">
@@ -357,7 +357,7 @@ footer a { color: var(--muted); }
           <div><div class="q">Doing the same thing again?</div><h3>Your own snippets, as buttons</h3></div>
           <div class="body"><p>Save a bit of JavaScript, like filling a test login, turning on a feature flag or outlining every element, and it becomes a command that runs on the current tab. Pin it to the toolbar or give it a shortcut.</p><ul><li>Throttle a tab to Slow 3G, Fast 3G or offline</li><li>Snippet errors show in the Console panel</li></ul></div>
         </div>
-        <div class="shot"><img src="assets/snippets.webp" alt="A Show layout grid snippet run from its pinned toolbar button, outlining every element of the dashboard" width="1600" height="950" loading="lazy"></div>
+        <div class="shot"><img src="assets/snippets.webp" alt="The Snippets section of the settings page, with a Fill test login snippet and room for a new one" width="1600" height="950" loading="lazy"></div>
       </div>
     </div>
   </section>
