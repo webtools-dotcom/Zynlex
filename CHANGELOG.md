@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-31
+
 ### Added
 
 - The home page is a harbour. Each dev server is a boat you click to open; one whose page has errors sends up a flare, and an agent at work rows between them. With nothing running it is a lighthouse and quiet water. The beam follows the mouse, the sky follows the clock, and something different hides in the water every day. Settings → General turns it off for the plain list.
@@ -738,7 +740,8 @@ other people could install.
 - The network log captures fetch and XHR, not images, fonts or stylesheets.
 - JWT signatures are decoded, never verified.
 
-[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/webtools-dotcom/Zynlex/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.25.0
 [0.24.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.24.0
 [0.23.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.23.0
 [0.22.0]: https://github.com/webtools-dotcom/Zynlex/releases/tag/v0.22.0
