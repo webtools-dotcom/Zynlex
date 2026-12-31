@@ -2,7 +2,8 @@
  * Ad blocking, the UI's half: which sites it is on for, and telling Rust
  * (src-tauri/src/commands/browser/adblock.rs), which does the blocking.
  *
- * Local sites and the user's environments are off unless turned on by hand:
+ * On everywhere by default, until turned off in Settings or for one site. Local
+ * sites and the user's environments are off unless turned on by hand:
  * the lists match paths like /api/analytics/events, which there is the app
  * being built. Turning one on shows it as visitors with an ad blocker see it.
  */
@@ -76,18 +77,22 @@ async function send(): Promise<void> {
 }
 
 /**
- * At start, whenever the environments change, and hourly: Rust then fetches
- * lists that are missing (ZYNLEX started offline) or have grown old.
+ * At start, whenever the environments change, every minute until it worked
+ * (ZYNLEX started offline, so there are no lists yet), and hourly, when Rust
+ * refreshes lists that have grown old.
  */
 export function keepAdblockInSync(): () => void {
   const push = () => send().catch((e) => console.error("[zynlex] ad blocking:", e));
   void push();
+  // Does nothing while the last push is in effect.
+  const retry = setInterval(push, 60_000);
   const hourly = setInterval(() => {
     lastSent = "";
     void push();
   }, 3_600_000);
   const unsubscribe = useEnvironmentsStore.subscribe(push);
   return () => {
+    clearInterval(retry);
     clearInterval(hourly);
     unsubscribe();
   };
@@ -95,14 +100,20 @@ export function keepAdblockInSync(): () => void {
 
 /**
  * Apply a change, then reload the page so it shows; past the cache, whose
- * scripts are never asked about. Undone if the lists can't be fetched.
+ * scripts are never asked about. Turning it on is undone if the lists can't be
+ * fetched; turning it off needs no lists.
  */
-async function change(patch: { all?: boolean; sites?: Record<string, boolean> }): Promise<void> {
+async function change(
+  on: boolean,
+  patch: { all?: boolean; sites?: Record<string, boolean> },
+): Promise<void> {
   const { all, sites, loading } = useAdblockStore.getState();
   if (loading) return;
   useAdblockStore.setState({ ...patch, loading: true });
   try {
-    await send();
+    await send().catch((e) => {
+      if (on) throw e;
+    });
     const tabId = getActiveTabId();
     // A failed reload is no reason to undo the setting.
     if (tabId && useTabsStore.getState().tabs[tabId]?.url) await hardReload(tabId).catch(() => {});
@@ -117,7 +128,8 @@ async function change(patch: { all?: boolean; sites?: Record<string, boolean> })
 }
 
 export function toggleAdblockEverywhere(): Promise<void> {
-  return change({ all: !useAdblockStore.getState().all });
+  const on = !useAdblockStore.getState().all;
+  return change(on, { all: on });
 }
 
 /** Turn blocking on or off for the active tab's site; false if it isn't on one. */
@@ -126,9 +138,10 @@ export function toggleAdblockForSite(): boolean {
   const site = siteOf(url);
   if (!site) return false;
   const { all, sites } = useAdblockStore.getState();
-  const next = { ...sites, [site]: !blocksOn(url) };
+  const on = !blocksOn(url);
+  const next = { ...sites, [site]: on };
   // Back to what it would be anyway: nothing to remember.
-  if (next[site] === (all && !isOwnSite(url))) delete next[site];
-  void change({ sites: next });
+  if (on === (all && !isOwnSite(url))) delete next[site];
+  void change(on, { sites: next });
   return true;
 }

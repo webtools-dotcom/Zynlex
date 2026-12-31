@@ -17,7 +17,7 @@ interface AdblockStore {
 export const useAdblockStore = create<AdblockStore>()(
   persist(
     (set) => ({
-      all: false,
+      all: true,
       sites: {},
       blockedByTab: {},
       loading: false,
@@ -32,6 +32,13 @@ export const useAdblockStore = create<AdblockStore>()(
           return { blockedByTab };
         }),
     }),
-    { name: "zynlex-adblock", version: 1, partialize: ({ all, sites }) => ({ all, sites }) },
+    {
+      name: "zynlex-adblock",
+      version: 2,
+      partialize: ({ all, sites }) => ({ all, sites }),
+      // v2 turned it on by default. A saved "off" from before was mostly that
+      // version's default, not a choice, so it goes on once; sites keep theirs.
+      migrate: (saved) => ({ ...(saved as Pick<AdblockStore, "all" | "sites">), all: true }),
+    },
   ),
 );

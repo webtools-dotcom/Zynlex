@@ -6,14 +6,21 @@ import { bindChord, COMMANDS_BY_ID, type KeyOverrides } from "@/lib/commands";
  * Toolbar buttons out of the box: the commands that work on any page with no setup, chosen by
  * what developers install extensions for (screenshots, colour pickers) plus the bug report.
  */
-const DEFAULT_PINS = ["screenshot.full", "bugReport.copy", "color.pick"];
+const DEFAULT_PINS = ["screenshot.visible", "bugReport.copy", "color.pick"];
 
-/** v1 → v2 added the default pins; anyone who had pins keeps theirs, after the defaults. */
+/**
+ * v1 → v2 added the default pins; anyone who had pins keeps theirs, after the defaults.
+ * v2 → v3 the default screenshot button takes the visible area instead of the whole page.
+ */
 export function migratePins(state: unknown, version: number): unknown {
   const s = (state ?? {}) as { pinned?: string[] };
   if (version < 2) {
     const pinned = s.pinned ?? [];
     return { ...s, pinned: [...DEFAULT_PINS.filter((id) => !pinned.includes(id)), ...pinned] };
+  }
+  if (version < 3 && s.pinned) {
+    const swapped = s.pinned.map((id) => (id === "screenshot.full" ? "screenshot.visible" : id));
+    return { ...s, pinned: [...new Set(swapped)] };
   }
   return s;
 }
@@ -55,7 +62,7 @@ export const useKeybindingsStore = create<KeybindingsStore>()(
     }),
     {
       name: "zynlex-keybindings",
-      version: 2,
+      version: 3,
       migrate: (s, v) => migratePins(s, v) as KeybindingsStore,
     },
   ),

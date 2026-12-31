@@ -195,18 +195,18 @@ It's what ran in the blind round above; on three earlier bugs it used the same t
 
 ## It's a developer's browser first
 
-Before agents could use it, ZYNLEX was the browser for `localhost`, and it still is. A new tab lists the dev servers running on your machine. The sidebar has what you'd otherwise open four apps for, and an agent can use all of it too.
+Before agents could use it, ZYNLEX was the browser for `localhost`, and it still is. A new tab is a small harbour: every dev server running on your machine is a boat in it. The sidebar has what you'd otherwise open four apps for, and an agent can use all of it too.
 
-<a href="https://webtools-dotcom.github.io/Zynlex/assets/zynlex-tour.mp4"><img src=".github/assets/hero.gif" alt="From the ZYNLEX tour, made from real recordings: the network log opens a dashboard's /api/orders response, Mock this turns it into a 500 so the dashboard shows its error state, a 1 appears on the tab, and Copy Bug Report is one toolbar click" width="880" /></a>
+<a href="https://webtools-dotcom.github.io/Zynlex/assets/zynlex-empty-page.mp4"><img src=".github/assets/hero.gif" alt="From The Empty Page, a short film made from real recordings: a shop's orders page says No orders yet, the tab shows one failed request, the network log shows /api/orders answering 500, and once it is fixed the orders are back" width="880" /></a>
 
-<sub>[Watch the full tour in 1080p](https://webtools-dotcom.github.io/Zynlex/assets/zynlex-tour.mp4) · [Watch the workflows film (73 s)](https://webtools-dotcom.github.io/Zynlex/assets/zynlex-one-key.mp4) · [Website](https://webtools-dotcom.github.io/Zynlex/)</sub>
+<sub>[The Empty Page (60 s)](https://webtools-dotcom.github.io/Zynlex/assets/zynlex-empty-page.mp4): one missing order, solved with the tools below · [The Keeper (52 s)](https://webtools-dotcom.github.io/Zynlex/assets/zynlex-keeper.mp4): why the new tab is a harbour · [Website](https://webtools-dotcom.github.io/Zynlex/)</sub>
 
 - **Network log**: per tab, with filters, search, what was sent and what came back, and copy as cURL or `fetch`. No proxy, no certificate.
 - **Mock responses**: make any API return a 500, an empty list or a slow reply, by URL pattern, or click **Mock this** on a captured request.
 - **Console**: each tab's errors and failed requests, with a count on the tab itself so you notice.
 - **Device viewports**: one device at a time, at its real pixel size.
 - **Header rules**: add, override or strip request headers per URL pattern.
-- **Ad and tracker blocking**: off until you turn it on. Turn it on for localhost to see your app the way visitors with an ad blocker do.
+- **Ad and tracker blocking**: on for every website, off with one click for a site or in Settings. Your localhost and environments are left alone; turn it on there to see your app the way visitors with an ad blocker do.
 - **API client**: saved collections and cURL import, sent from Rust so page CORS doesn't apply.
 - **Environments**: the same path on local, staging and production in one click. Production is marked red and asks first.
 - **Copy Bug Report**: URL, environment, device, recent errors and a screenshot, ready to paste into an issue.
@@ -216,14 +216,14 @@ Workspaces keep each project's tabs, rules and saved requests apart, `Ctrl+K` fi
 
 It's light: a 5 MB installer because it uses the WebView2 (Chromium) runtime already in Windows, and about a fifth less memory than Chrome at idle. Hidden tabs are suspended and then discarded on timers you set, and `localhost` tabs never are, so hot reload keeps working. [The measurements](docs/performance.md).
 
-No account, no telemetry. The only network call it makes on its own is an update check against this repo's releases, plus the filter lists from easylist.to if you turn on ad blocking.
+No account, no telemetry. The only network call it makes on its own is an update check against this repo's releases, plus the ad-block filter lists from easylist.to (or Adblock Plus's copy when that's slow), unless you turn ad blocking off.
 
 <details>
 <summary><b>Screenshots</b></summary>
 
 Your servers, on the new tab page:
 
-<img src=".github/assets/home.png" alt="New tab page listing three detected local dev servers: a dashboard, its API and a docs site" width="820" />
+<img src=".github/assets/home.png" alt="New tab page: a harbour at night with three boats in port, one for each running dev server: a dashboard, its API and a docs site" width="820" />
 
 Network log, with a response open:
 

@@ -1,12 +1,12 @@
 //! Ad and tracker blocking: EasyList and EasyPrivacy, matched by our own engine
 //! (filter_engine.rs), asked by the WebResourceRequested handler in net.rs.
 //!
-//! Off until the user turns it on, and never on by itself for local servers
+//! On until the user turns it off, but never by itself for local servers
 //! or the user's environments: the lists also match paths like
 //! `/api/analytics/events`, which there is the app being built. Turning a site
 //! on by hand still works, to see it the way visitors with a blocker do.
 //!
-//! The lists are downloaded on first use, not shipped (EasyList is GPL/CC BY-SA),
+//! The lists are downloaded on first start, not shipped (EasyList is GPL/CC BY-SA),
 //! and kept as they came: reading them takes about 40 ms.
 
 use crate::filter_engine::{self as filters, Engine, Kinds};
@@ -17,9 +17,15 @@ use std::sync::RwLock;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-const LISTS: [&str; 2] = [
-    "https://easylist.to/easylist/easylist.txt",
-    "https://easylist.to/easylist/easyprivacy.txt",
+const LISTS: [&str; 2] = ["easylist.txt", "easyprivacy.txt"];
+/// Tried in order, with how long each may take. easylist.to can crawl at a few
+/// KB/s for hours; the second is Adblock Plus's copy of the same lists.
+const HOSTS: [(&str, Duration); 2] = [
+    ("https://easylist.to/easylist/", Duration::from_secs(20)),
+    (
+        "https://easylist-downloads.adblockplus.org/",
+        Duration::from_secs(120),
+    ),
 ];
 /// The lists' own "Expires" header.
 const MAX_AGE: Duration = Duration::from_secs(4 * 24 * 60 * 60);
@@ -116,29 +122,32 @@ fn is_list(text: &str) -> bool {
     text.starts_with("[Adblock")
 }
 
+async fn fetch_list(client: &reqwest::Client, name: &str) -> Result<String, String> {
+    let mut error = String::new();
+    for (host, limit) in HOSTS {
+        let got = async {
+            let response = client.get(format!("{host}{name}")).timeout(limit);
+            response.send().await?.error_for_status()?.text().await
+        };
+        match got.await {
+            Ok(text) if is_list(&text) => return Ok(text),
+            Ok(_) => error = format!("{host}{name} didn't return a filter list"),
+            Err(e) => error = format!("Couldn't download {host}{name}: {e}"),
+        }
+        zynlex_log!("[zynlex] {error}");
+    }
+    Err(error)
+}
+
 async fn download(path: PathBuf) -> Result<(), String> {
     let _one = DOWNLOADING.lock().await;
     let client = reqwest::Client::builder()
         .https_only(true)
-        .timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| e.to_string())?;
-    let mut lists = String::new();
-    for url in LISTS {
-        let failed = |e: reqwest::Error| format!("Couldn't download {url}: {e}");
-        let response = client.get(url).send().await.map_err(failed)?;
-        let text = response
-            .error_for_status()
-            .map_err(failed)?
-            .text()
-            .await
-            .map_err(failed)?;
-        if !is_list(&text) {
-            return Err(format!("{url} didn't return a filter list"));
-        }
-        lists.push_str(&text);
-        lists.push('\n');
-    }
+    let (ads, trackers) =
+        tokio::try_join!(fetch_list(&client, LISTS[0]), fetch_list(&client, LISTS[1]))?;
+    let lists = format!("{ads}\n{trackers}\n");
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);

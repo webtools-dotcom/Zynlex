@@ -68,4 +68,18 @@ describe("ad blocking", () => {
     expect(useAdblockStore.getState()).toMatchObject({ all: false, loading: false });
     expect(hardReload).not.toHaveBeenCalled();
   });
+
+  it("is on by default, and stays off where it was turned off without a network", async () => {
+    expect(useAdblockStore.getInitialState().all).toBe(true);
+    useAdblockStore.setState({ all: true });
+    at("https://news.example.com/");
+    setAdblock.mockRejectedValueOnce(new Error("offline"));
+    toggleAdblockForSite();
+    await settled();
+    expect(blocksOn("https://news.example.com/")).toBe(false);
+
+    setAdblock.mockRejectedValueOnce(new Error("offline"));
+    await toggleAdblockEverywhere();
+    expect(useAdblockStore.getState().all).toBe(false);
+  });
 });

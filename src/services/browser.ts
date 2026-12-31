@@ -103,6 +103,11 @@ export async function captureScreenshot(
   return invoke<string>("browser_capture_screenshot", { tabId, kind, clip: clip ?? null });
 }
 
+/** Puts a PNG file on the clipboard as a picture. */
+export async function copyImage(path: string): Promise<void> {
+  await invoke<void>("clipboard_write_image", { path });
+}
+
 import type { ClipRect } from "@/agent/types";
 export type { ClipRect };
 
@@ -430,6 +435,7 @@ export interface ViewportProbe {
 
 export async function createViewport(
   label: string,
+  tabId: string,
   url: string,
   x: number,
   y: number,
@@ -437,7 +443,7 @@ export async function createViewport(
   height: number,
   spec: DeviceSpec,
 ): Promise<void> {
-  await invoke<void>("create_viewport", { label, url, x, y, width, height, spec });
+  await invoke<void>("create_viewport", { label, tabId, url, x, y, width, height, spec });
 }
 
 export async function destroyViewport(label: string): Promise<void> {

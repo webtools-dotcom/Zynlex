@@ -262,7 +262,7 @@ function AdBlocking() {
       />
       <p className="text-xs text-[var(--color-text-muted)] mt-1">
         {own > 0 && `${own} ${own === 1 ? "site has its" : "sites have their"} own setting. `}
-        Uses EasyList and EasyPrivacy (easylist.to), downloaded once you turn it on.
+        Uses EasyList and EasyPrivacy, downloaded from easylist.to (or Adblock Plus, when that's slow) and kept up to date while it's on.
       </p>
     </>
   );
@@ -468,9 +468,10 @@ export function SettingsPage() {
         onClick={closeSettings}
         title="Close (Esc)"
         aria-label="Close settings"
-        className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-md bg-[var(--color-base)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-hover)] transition-colors"
+        className="absolute top-4 right-5 h-8 pl-2 pr-3 flex items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-hover)] transition-colors"
       >
         <X size={16} />
+        Close
       </button>
     </section>
   );
